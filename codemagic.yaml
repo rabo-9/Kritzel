@@ -1,0 +1,38 @@
+# Diagnostic only: this workflow does not build or sign an installable IPA.
+# Start it manually on feature/ipad-native to preserve the free build allowance.
+workflows:
+  ios-compatibility:
+    name: iOS compatibility check
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      vars:
+        IOS_DEPLOYMENT_TARGET: '16.0'
+        CARGO_TERM_COLOR: never
+    cache:
+      cache_paths:
+        - ~/.cargo/registry
+        - ~/.cargo/git
+        - target
+    scripts:
+      - name: Install Rust and the iOS target
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/kritzel-rustup-init.sh
+            sh /tmp/kritzel-rustup-init.sh -y --profile minimal --default-toolchain stable
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-apple-ios
+      - name: Check shared UI with the iPhoneOS SDK
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcodebuild -version
+          rustc +stable --version
+          cargo +stable check --locked -p kritzel-desktop --lib --target aarch64-apple-ios 2>&1 | tee ios-check.log
+    artifacts:
+      - ios-check.log

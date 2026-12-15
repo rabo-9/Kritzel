@@ -46,7 +46,7 @@ workflows:
         script: |
           set -euo pipefail
           executable="$CARGO_TARGET_DIR/aarch64-apple-ios/debug/kritzel-desktop"
-          xcrun lipo -verify_arch arm64 "$executable"
+          xcrun lipo "$executable" -verify_arch arm64
           xcrun vtool -show-build "$executable"
           stage="$(mktemp -d)"
           app="$stage/Payload/Kritzel.app"

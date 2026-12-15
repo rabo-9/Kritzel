@@ -32,7 +32,8 @@ ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] 
 # Backup to OneDrive: ZIP of the storage location, without compression (the notebooks are already packed), written file by file.
 zip = { version = "9", default-features = false }
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
+# rfd has desktop/browser backends, but no UIKit backend.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 rfd = "0.17.2"
 
 # Android host (Kritzel Neu, crate `kritzel-android`): NativeActivity instead of the desktop window backends.
@@ -46,9 +47,8 @@ jni = "0.21"
 # Patched fork (kritzel-desktop/vendor/winit): delivers pen signals, see the workspace Cargo.toml.
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
 
-# octotablet has no iOS backend. Keep its existing desktop selection while the
-# iOS host receives Apple Pencil events through UIKit/winit instead.
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
+# octotablet provides no backend for Apple targets.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_vendor = "apple")))'.dependencies]
 octotablet = "0.1"
 
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]

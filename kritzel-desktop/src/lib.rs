@@ -143,7 +143,14 @@ pub(crate) fn config_path() -> Option<PathBuf> {
         let dir = std::env::temp_dir().join(format!("kritzel-test-config-{}", std::process::id()));
         Some(dir.join("config.json"))
     }
-    #[cfg(all(not(test), not(target_arch = "wasm32")))]
+    #[cfg(all(not(test), target_os = "ios"))]
+    {
+        Some(
+            PathBuf::from(std::env::var_os("HOME")?)
+                .join("Library/Application Support/Kritzel/config.json"),
+        )
+    }
+    #[cfg(not(any(test, target_arch = "wasm32", target_os = "ios")))]
     {
         let base = std::env::var_os("APPDATA")
             .map(PathBuf::from)
@@ -695,7 +702,10 @@ impl App {
         if let Some(a) = arg {
             if a.is_dir() {
                 cfg.root = Some(a);
-                cfg.locations.active = None;
+                #[cfg(not(target_os = "ios"))]
+                {
+                    cfg.locations.active = None;
+                }
             } else {
                 open_file = Some(a);
             }
@@ -3623,7 +3633,23 @@ fn loading_overlay(ui: &egui::Ui, th: &Theme, rect: Rect, opening: &Opening) {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+// winit starts UIKit from the main thread. Resolve the sandbox again on each launch.
+#[cfg(target_os = "ios")]
+pub fn run_native() -> eframe::Result {
+    eframe::run_native(
+        "Kritzel",
+        eframe::NativeOptions::default(),
+        Box::new(|cc| {
+            let home = std::env::var_os("HOME")
+                .ok_or_else(|| std::io::Error::other("Missing iOS app container"))?;
+            let root = PathBuf::from(home).join("Documents/Kritzel");
+            std::fs::create_dir_all(root.join("_data"))?;
+            Ok(Box::new(App::new(cc, Some(root))))
+        }),
+    )
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 pub fn run_native() -> eframe::Result {
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

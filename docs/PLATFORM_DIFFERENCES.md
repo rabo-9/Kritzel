@@ -6,15 +6,24 @@ comment mentioning "tablet" or "legacy Android app".
 
 ## iOS build preparation (2026-12-14)
 
-The native iOS host is not implemented yet. The compatibility workflow checks the shared UI for
-`aarch64-apple-ios`; passing that check alone does not produce an installable app.
+The iPad entry point starts the shared UI with winit's UIKit event loop. GitHub Actions checks
+the executable for `aarch64-apple-ios`. The manual Codemagic workflow builds the executable
+and packages it with `kritzel-ios/Info.plist` as `Kritzel-unsigned.ipa` for device signing.
+The app uses its current sandbox's `Documents/Kritzel` for the default notebook storage and
+keeps preferences in `Library/Application Support/Kritzel`.
 
 | Topic | Existing hosts | iOS compatibility build | Code |
 |---|---|---|---|
 | eframe features | Existing GPU, fonts, Wayland, X11 and clipboard features are preserved, including Android's NativeActivity feature | GPU and fonts only; the desktop clipboard's arboard/Wayland dependency is excluded. System clipboard integration still needs an iOS implementation | `kritzel-desktop/Cargo.toml` |
-| Desktop tablet drivers | Existing octotablet dependency selection is preserved for desktop hosts; Android and browser do not use it | octotablet is excluded because it has no iOS backend. Apple Pencil input still needs integration and device verification in the iOS host | `kritzel-desktop/Cargo.toml` |
+| Desktop tablet drivers | Windows and Linux include octotablet. macOS, Android and browser builds exclude it | Apple Pencil input still needs device verification | `kritzel-desktop/Cargo.toml` |
 
-This changes dependency selection only. No editor, rendering, prediction or pen-event code changes.
+The iOS compatibility build excludes `rfd`, which has no UIKit backend. Its temporary
+`dialoge_ios.rs` adapter logs an unsupported request and returns cancellation for folder selection,
+file selection and save dialogs. It never supplies a fake path or reports a successful export.
+This is compiler bring-up only: native document selection must replace it before shipping an iOS app.
+Desktop, browser and Android dialog implementations are preserved.
+
+These changes affect build configuration, startup and file access on iPad. No editor, rendering, prediction or pen-event code changes.
 Desktop drawing performance has not been remeasured; iOS compilation and device behavior still need verification.
 
 ## Rule for new features

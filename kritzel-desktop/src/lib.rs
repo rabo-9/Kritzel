@@ -27,6 +27,8 @@ mod icons_local;
 mod ink;
 #[cfg(windows)]
 mod ink_trail;
+#[cfg(target_os = "ios")]
+mod ios;
 mod library;
 mod library_conflicts;
 mod library_folders;
@@ -1830,6 +1832,8 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(target_os = "ios")]
+        ios::update_safe_area(raw);
         // New Android app: "Einfügen" (paste) next to a text field stores the text; here it becomes the paste event
         // that the focused field handles like Ctrl+V (the on-screen keyboard does not deliver it).
         #[cfg(target_os = "android")]

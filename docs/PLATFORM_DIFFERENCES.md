@@ -19,6 +19,14 @@ an immediate launch trap on iPadOS 27 in
 SDK 26 is a temporary compatibility measure. The host must adopt UIScene before
 moving to SDK 27. The packaging log records the executable's SDK with `vtool`.
 
+The iOS input adapter derives safe-area insets from winit's inner and outer
+window rectangles on each input frame. This also follows rotation and window
+resizing. egui-winit's scene-based safe-area query misses the legacy UIKit window.
+The adapter reserves the status-bar and home-indicator regions in egui's content
+area, retaining larger insets supplied by the host. Pointer coordinates stay in
+the same viewport coordinate system. iPad display and touch behavior still
+require device verification.
+
 | Topic | Existing hosts | iOS compatibility build | Code |
 |---|---|---|---|
 | eframe features | Existing GPU, fonts, Wayland, X11 and clipboard features are preserved, including Android's NativeActivity feature | GPU and fonts only; the desktop clipboard's arboard/Wayland dependency is excluded. System clipboard integration still needs an iOS implementation | `kritzel-desktop/Cargo.toml` |

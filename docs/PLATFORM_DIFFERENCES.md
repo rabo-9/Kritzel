@@ -12,6 +12,7 @@ The native iOS host is not implemented yet. The compatibility workflow checks th
 | Topic | Existing hosts | iOS compatibility build | Code |
 |---|---|---|---|
 | eframe features | Existing GPU, fonts, Wayland, X11 and clipboard features are preserved, including Android's NativeActivity feature | GPU and fonts only; the desktop clipboard's arboard/Wayland dependency is excluded. System clipboard integration still needs an iOS implementation | `kritzel-desktop/Cargo.toml` |
+| Desktop tablet drivers | Existing octotablet dependency selection is preserved for desktop hosts; Android and browser do not use it | octotablet is excluded because it has no iOS backend. Apple Pencil input still needs integration and device verification in the iOS host | `kritzel-desktop/Cargo.toml` |
 
 This changes dependency selection only. No editor, rendering, prediction or pen-event code changes.
 Desktop drawing performance has not been remeasured; iOS compilation and device behavior still need verification.

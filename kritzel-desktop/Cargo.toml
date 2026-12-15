@@ -46,8 +46,12 @@ jni = "0.21"
 # Patched fork (kritzel-desktop/vendor/winit): delivers pen signals, see the workspace Cargo.toml.
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
 
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
+# octotablet has no iOS backend. Keep its existing desktop selection while the
+# iOS host receives Apple Pencil events through UIKit/winit instead.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
 octotablet = "0.1"
+
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
 raw-window-handle = "0.6"
 # Patched fork (kritzel-desktop/vendor/winit): Wayland stylus drag serial and Windows caption hit-test.
 winit = { version = "0.30", default-features = false }

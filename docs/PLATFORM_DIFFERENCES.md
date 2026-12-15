@@ -4,6 +4,18 @@ The code is a shared Rust core with one UI (`kritzel-desktop`). Where the **new 
 intentionally behaves differently from the PC is listed here. In code these are `cfg!(target_os = "android")` branches, each with a
 comment mentioning "tablet" or "legacy Android app".
 
+## iOS build preparation (2026-12-14)
+
+The native iOS host is not implemented yet. The compatibility workflow checks the shared UI for
+`aarch64-apple-ios`; passing that check alone does not produce an installable app.
+
+| Topic | Existing hosts | iOS compatibility build | Code |
+|---|---|---|---|
+| eframe features | Existing GPU, fonts, Wayland, X11 and clipboard features are preserved, including Android's NativeActivity feature | GPU and fonts only; the desktop clipboard's arboard/Wayland dependency is excluded. System clipboard integration still needs an iOS implementation | `kritzel-desktop/Cargo.toml` |
+
+This changes dependency selection only. No editor, rendering, prediction or pen-event code changes.
+Desktop drawing performance has not been remeasured; iOS compilation and device behavior still need verification.
+
 ## Rule for new features
 
 **When something new is built or changed on the PC (or in the browser), check whether it needs to be adapted for the new Android

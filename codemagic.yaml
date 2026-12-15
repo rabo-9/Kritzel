@@ -5,10 +5,13 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 45
     environment:
-      xcode: latest
+      # winit 0.30 uses the pre-UIScene lifecycle. SDK 27 requires scene adoption.
+      xcode: '26.2'
       vars:
         IPHONEOS_DEPLOYMENT_TARGET: '16.0'
         CARGO_PROFILE_DEV_DEBUG: '0'
+        # Separate artifacts from builds linked with SDK 27.
+        CARGO_TARGET_DIR: target/ios-xcode26.2
         CARGO_TERM_COLOR: never
     cache:
       cache_paths:
@@ -32,13 +35,19 @@ workflows:
           export PATH="$HOME/.cargo/bin:$PATH"
           export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
           xcodebuild -version
+          sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+          case "$sdk_version" in
+            26.*) ;;
+            *) echo "Expected iPhoneOS SDK 26.x, got $sdk_version"; exit 1 ;;
+          esac
           rustc +stable --version
           cargo +stable build --locked -p kritzel-desktop --bin kritzel-desktop --target aarch64-apple-ios 2>&1 | tee ios-build.log
       - name: Package unsigned iPad app
         script: |
           set -euo pipefail
-          executable=target/aarch64-apple-ios/debug/kritzel-desktop
+          executable="$CARGO_TARGET_DIR/aarch64-apple-ios/debug/kritzel-desktop"
           xcrun lipo -verify_arch arm64 "$executable"
+          xcrun vtool -show-build "$executable"
           stage="$(mktemp -d)"
           app="$stage/Payload/Kritzel.app"
           mkdir -p "$app"

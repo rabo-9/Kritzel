@@ -12,6 +12,13 @@ and packages it with `kritzel-ios/Info.plist` as `Kritzel-unsigned.ipa` for devi
 The app uses its current sandbox's `Documents/Kritzel` for the default notebook storage and
 keeps preferences in `Library/Application Support/Kritzel`.
 
+For device testing, Codemagic pins Xcode 26.2 and uses a separate Cargo target directory.
+The current winit 0.30 host uses the legacy UIKit lifecycle. Linking it with SDK 27 causes
+an immediate launch trap on iPadOS 27 in
+`UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`.
+SDK 26 is a temporary compatibility measure. The host must adopt UIScene before
+moving to SDK 27. The packaging log records the executable's SDK with `vtool`.
+
 | Topic | Existing hosts | iOS compatibility build | Code |
 |---|---|---|---|
 | eframe features | Existing GPU, fonts, Wayland, X11 and clipboard features are preserved, including Android's NativeActivity feature | GPU and fonts only; the desktop clipboard's arboard/Wayland dependency is excluded. System clipboard integration still needs an iOS implementation | `kritzel-desktop/Cargo.toml` |

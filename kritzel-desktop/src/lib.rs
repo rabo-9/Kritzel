@@ -27,7 +27,7 @@ mod icons_local;
 mod ink;
 #[cfg(windows)]
 mod ink_trail;
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
 mod ios;
 mod library;
 mod library_conflicts;
@@ -1898,6 +1898,10 @@ impl eframe::App for App {
         }
     }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        #[cfg(target_os = "ios")]
+        let mut content_ui = ios::content_ui(ui);
+        #[cfg(target_os = "ios")]
+        let ui = &mut content_ui;
         #[cfg(target_arch = "wasm32")]
         let _ = &frame;
         let start = Instant::now();

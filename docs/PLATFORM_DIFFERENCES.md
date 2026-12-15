@@ -23,9 +23,12 @@ The iOS input adapter derives safe-area insets from winit's inner and outer
 window rectangles on each input frame. This also follows rotation and window
 resizing. egui-winit's scene-based safe-area query misses the legacy UIKit window.
 The adapter reserves the status-bar and home-indicator regions in egui's content
-area, retaining larger insets supplied by the host. Pointer coordinates stay in
-the same viewport coordinate system. iPad display and touch behavior still
-require device verification.
+area, retaining larger insets supplied by the host. The iOS host also gives
+the shared app a child Ui bounded and clipped to that content rectangle:
+eframe's root Ui spans the full viewport regardless of safe-area insets.
+Pointer coordinates stay in the same viewport coordinate system. A headless
+egui regression test checks layout bounds across rotation and a moved/resized
+window. iPad display and touch behavior still require device verification.
 
 | Topic | Existing hosts | iOS compatibility build | Code |
 |---|---|---|---|

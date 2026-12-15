@@ -50,6 +50,12 @@ take longer than about 1 ms belongs in the UI thread:
 
 ## 4. The pen path is off limits without measurement
 
+2026-12-15: iPad bring-up corrects the UIKit drawable size and view-local touch
+coordinates. The iOS-only input adapter registers explicit Pencil identities
+before shared pen processing. Headless tests cover pen identity and layout/hit
+positions; device latency measurements remain pending. Existing desktop input
+paths receive no runtime work from this iOS-only adapter.
+
 These files belong to the measured pen path. Change them only with before/after measurements on the device (F12,
 `KRITZEL_TRACE`, `KRITZEL_PEN_LOG`, `tools/ink/`) and an entry here:
 

@@ -1833,7 +1833,7 @@ impl eframe::App for App {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         #[cfg(target_os = "ios")]
-        ios::update_safe_area(raw);
+        ios::update_safe_area(raw, ctx.zoom_factor());
         // New Android app: "Einfügen" (paste) next to a text field stores the text; here it becomes the paste event
         // that the focused field handles like Ctrl+V (the on-screen keyboard does not deliver it).
         #[cfg(target_os = "android")]

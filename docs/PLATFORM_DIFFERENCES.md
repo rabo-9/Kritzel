@@ -19,16 +19,31 @@ an immediate launch trap on iPadOS 27 in
 SDK 26 is a temporary compatibility measure. The host must adopt UIScene before
 moving to SDK 27. The packaging log records the executable's SDK with `vtool`.
 
-The iOS input adapter derives safe-area insets from winit's inner and outer
-window rectangles on each input frame. This also follows rotation and window
-resizing. egui-winit's scene-based safe-area query misses the legacy UIKit window.
+The patched iOS winit host reports the full UIKit view size as its drawable
+inner size. Metal surface creation/resizing and egui input therefore use the
+same dimensions in fullscreen and windowed mode. Touch locations are relative
+to that view. The previous safe-area-sized surface scaled the drawing relative
+to the touch coordinates.
+
+The iOS input adapter queries the legacy UIKit key window's safe-area insets
+on each input frame and converts UIKit points using the current egui zoom.
+This follows rotation and window resizing, including decreasing insets.
+egui-winit's scene-based safe-area query misses the legacy UIKit window.
 The adapter reserves the status-bar and home-indicator regions in egui's content
-area, retaining larger insets supplied by the host. The iOS host also gives
+area. The iOS host also gives
 the shared app a child Ui bounded and clipped to that content rectangle:
 eframe's root Ui spans the full viewport regardless of safe-area insets.
 Pointer coordinates stay in the same viewport coordinate system. A headless
 egui regression test checks layout bounds across rotation and a moved/resized
-window. iPad display and touch behavior still require device verification.
+window. A second headless test checks visible button hits at different window
+sizes and zoom levels. iPad display and touch behavior still require device verification.
+
+The UIKit touch adapter preserves `UITouchType::Pencil` in bit 63 of winit's
+touch ID. Kritzel registers those contacts as pen identities before shared
+input processing, including pressureless release/cancellation. Finger contacts
+keep their type regardless of pressure. Apple Pencil models without pressure
+reporting therefore use the same pen classification. A headless test covers
+this identity contract. Pressure and drawing latency still require device tests.
 
 | Topic | Existing hosts | iOS compatibility build | Code |
 |---|---|---|---|

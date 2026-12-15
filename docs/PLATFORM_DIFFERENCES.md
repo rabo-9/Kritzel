@@ -45,6 +45,14 @@ keep their type regardless of pressure. Apple Pencil models without pressure
 reporting therefore use the same pen classification. A headless test covers
 this identity contract. Pressure and drawing latency still require device tests.
 
+For widget interaction, the iOS adapter promotes Pencil contacts to primary
+pointer events even when a resting finger owns egui-winit's first-touch pointer.
+It suppresses duplicate promoted pointers during Pencil input, cancels an
+existing finger press on takeover and uses the Pencil's release position.
+The original touch events remain available for shared stroke processing.
+Headless tests cover a resting finger, quick repeated taps within one frame,
+and cancellation without selecting a tool.
+
 | Topic | Existing hosts | iOS compatibility build | Code |
 |---|---|---|---|
 | eframe features | Existing GPU, fonts, Wayland, X11 and clipboard features are preserved, including Android's NativeActivity feature | GPU and fonts only; the desktop clipboard's arboard/Wayland dependency is excluded. System clipboard integration still needs an iOS implementation | `kritzel-desktop/Cargo.toml` |

@@ -369,6 +369,8 @@ struct AutoSync {
 }
 
 struct App {
+    #[cfg(target_os = "ios")]
+    pencil_pointer: ios::PencilPointer,
     cfg: Config,
     lib: Library,
     /// OneDrive window and sign-in (not in the browser).
@@ -714,6 +716,8 @@ impl App {
         }
         let show_stats = cfg.settings.show_perf;
         let mut app = App {
+            #[cfg(target_os = "ios")]
+            pencil_pointer: Default::default(),
             root_dialog: None,
             folder_dialog: None,
             solve_dialog: None,
@@ -1834,6 +1838,9 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         #[cfg(target_os = "ios")]
         ios::update_safe_area(raw, ctx.zoom_factor());
+        #[cfg(target_os = "ios")]
+        self.pencil_pointer
+            .promote(raw, ctx.input(|i| i.pointer.any_down()));
         // New Android app: "Einfügen" (paste) next to a text field stores the text; here it becomes the paste event
         // that the focused field handles like Ctrl+V (the on-screen keyboard does not deliver it).
         #[cfg(target_os = "android")]

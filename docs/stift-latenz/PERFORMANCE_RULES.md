@@ -56,6 +56,11 @@ before shared pen processing. Headless tests cover pen identity and layout/hit
 positions; device latency measurements remain pending. Existing desktop input
 paths receive no runtime work from this iOS-only adapter.
 
+Pencil widget promotion also runs in the iOS-only host input hook. It reuses
+two event buffers and forwards the original touch samples to shared stroke
+processing. Headless tests cover palm-held widget pointer takeover and short
+taps; on-device latency and toolbar selection still need verification.
+
 These files belong to the measured pen path. Change them only with before/after measurements on the device (F12,
 `KRITZEL_TRACE`, `KRITZEL_PEN_LOG`, `tools/ink/`) and an entry here:
 

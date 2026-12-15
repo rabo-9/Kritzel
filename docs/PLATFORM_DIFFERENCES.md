@@ -64,8 +64,9 @@ file selection and save dialogs. It never supplies a fake path or reports a succ
 This is compiler bring-up only: native document selection must replace it before shipping an iOS app.
 Desktop, browser and Android dialog implementations are preserved.
 
-These changes affect build configuration, startup and file access on iPad. No editor, rendering, prediction or pen-event code changes.
-Desktop drawing performance has not been remeasured; iOS compilation and device behavior still need verification.
+The iPad work includes build configuration, startup, file access, drawable geometry
+and Pencil event adaptation. Device drawing latency has not been measured.
+The latest input fixes still require compilation and device acceptance.
 
 ## Rule for new features
 

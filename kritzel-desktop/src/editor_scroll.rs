@@ -109,6 +109,10 @@ impl Editor {
             // A chosen tape belongs to its page too (user report 2026-12-12: the pen on its way to the tape bar
             // passed over the page above and the tape lost its selection, so its color could not be changed).
             && self.study.selected.is_none()
+            // An open right-click menu belongs to the page it was opened on (user report 2026-12-14: a menu reaching
+            // over the next page closed as soon as the pointer moved into its lower part to pick an entry).
+            && self.pointer.menu.is_none()
+            && self.object_context.is_none()
             && self.object_touch.is_none()
             && self.shape_touch.is_none()
             && self.ruler_drag.is_none()
@@ -323,7 +327,7 @@ pub(super) fn sample_time_ms(ui: &Ui, s: &crate::pen::Sample) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_util::{editor_pages, frame_with, pen, touch};
+    use super::super::test_util::{editor_pages, frame_at, frame_with, pen, touch};
     use super::*;
     use crate::pen::Phase;
 
@@ -497,6 +501,48 @@ mod tests {
         assert_eq!(ed.page, upper);
     }
 
+    /// User report 2026-12-14: a right-click menu that reached over the next page closed as soon as the pointer
+    /// moved over that page, also inside the menu on the way to an entry.
+    #[test]
+    fn the_right_click_menu_stays_while_the_pointer_passes_over_another_page() {
+        let (mut ed, ctx) = scrolling(3);
+        let rect = ed.canvas_rect.unwrap();
+        let lay = ed.doc_layout();
+        let v = ed.doc_origin(&lay);
+        let p1_bottom = (lay.origin(0).1 + lay.sizes[0].1) as f32 * ed.zoom;
+        ed.set_doc_origin(&lay, vec2(v.x, rect.height() * 0.5 - p1_bottom));
+        let (top, bottom) = (
+            rect.center_top() + vec2(0.0, 30.0),
+            rect.center_bottom() - vec2(0.0, 60.0),
+        );
+        let (upper, lower) = (
+            ed.page_at_screen(rect, top),
+            ed.page_at_screen(rect, bottom),
+        );
+        assert_ne!(upper, lower);
+        frame_with(&mut ed, &ctx, vec![egui::Event::PointerMoved(top)], vec![]);
+        assert_eq!(ed.page, upper);
+        ed.open_canvas_menu(top, 100.0, 100.0);
+        for at in [bottom, rect.center(), bottom] {
+            frame_with(&mut ed, &ctx, vec![egui::Event::PointerMoved(at)], vec![]);
+            assert_eq!(ed.page, upper, "pointer at {at:?}");
+            assert!(
+                ed.pointer.menu.is_some(),
+                "pointer at {at:?} closes the menu"
+            );
+        }
+        // Once the menu is closed, the page follows the pointer again.
+        ed.pointer.menu = None;
+        frame_with(&mut ed, &ctx, vec![egui::Event::PointerMoved(top)], vec![]);
+        frame_with(
+            &mut ed,
+            &ctx,
+            vec![egui::Event::PointerMoved(bottom)],
+            vec![],
+        );
+        assert_eq!(ed.page, lower);
+    }
+
     #[test]
     fn stroke_lands_on_page_two_and_the_pen_writes_on_another_page_at_once() {
         let (mut ed, ctx) = scrolling(3);
@@ -595,6 +641,163 @@ mod tests {
             vec![touch(Phase::Up, a - vec2(0.0, 150.0), 2300.0)],
         );
         assert!(ed.fling.is_none(), "nach Stillhalten kein Schwung");
+    }
+
+    /// User report 2026-12-14: in the continuous view the mouse wheel went a step, stood still and went a step again.
+    /// A notch now glides: it starts gently, moves over many frames and ends exactly where egui's notch would.
+    #[test]
+    fn a_wheel_notch_glides_over_many_frames_in_the_continuous_view() {
+        let (mut ed, ctx) = scrolling(3);
+        let rect = ed.canvas_rect.unwrap();
+        let at = rect.center();
+        frame_at(
+            &mut ed,
+            &ctx,
+            Some(1000),
+            vec![egui::Event::PointerMoved(at)],
+            vec![],
+        );
+        let start = ed.offset.y;
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: vec2(0.0, -3.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut moves = Vec::new();
+        let mut last = start;
+        let mut repaints = Vec::new();
+        for k in 0..120u64 {
+            let events = if k == 0 { vec![wheel.clone()] } else { vec![] };
+            let out = frame_at(&mut ed, &ctx, Some(1008 + k * 8), events, vec![]);
+            moves.push(last - ed.offset.y);
+            last = ed.offset.y;
+            let repaint = out
+                .viewport_output
+                .values()
+                .any(|v| v.repaint_delay.is_zero());
+            if ed.wheel_glide.is_some() {
+                assert!(repaint, "frame {k}: the glide asks for the next frame");
+            }
+            repaints.push(repaint);
+        }
+        // At rest no frame asks for another one (no busy loop).
+        assert!(
+            repaints[100..].iter().all(|r| !r),
+            "repaints after the glide: {repaints:?}"
+        );
+        let total = start - ed.offset.y;
+        assert!(
+            (total - 120.0).abs() < 0.01,
+            "three lines of 40 points: {total}"
+        );
+        assert!(ed.wheel_glide.is_none(), "over");
+        assert!(moves[0] < 0.05 * 120.0, "starts gently: {}", moves[0]);
+        let busy = moves.iter().filter(|m| **m > 0.5).count();
+        assert!(busy >= 20, "moves over {busy} frames");
+        let peak = moves.iter().cloned().fold(0.0f32, f32::max);
+        assert!(peak < 0.1 * 120.0, "no jump: {peak}");
+    }
+
+    /// User report 2026-12-14: on Windows a touchpad arrives as fractions of wheel lines. Those steps are already smooth
+    /// (Windows adds its own momentum) and must move the view at once; gliding them lagged behind the fingers and then
+    /// caught up, so one swipe felt like two scrolls.
+    #[test]
+    fn touchpad_steps_move_the_view_at_once_without_gliding() {
+        let (mut ed, ctx) = scrolling(3);
+        let at = ed.canvas_rect.unwrap().center();
+        frame_at(
+            &mut ed,
+            &ctx,
+            Some(1000),
+            vec![egui::Event::PointerMoved(at)],
+            vec![],
+        );
+        let step = |lines: f32| egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: vec2(0.0, lines),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for (k, lines) in [-0.25f32, -0.4, -0.15].into_iter().enumerate() {
+            let before = ed.offset.y;
+            frame_at(
+                &mut ed,
+                &ctx,
+                Some(1008 + k as u64 * 8),
+                vec![step(lines)],
+                vec![],
+            );
+            let moved = ed.offset.y - before;
+            assert!(
+                (moved - lines * 40.0).abs() < 0.01,
+                "{lines} lines move {moved} points at once"
+            );
+            assert!(ed.wheel_glide.is_none(), "no glide for touchpad steps");
+        }
+        // A whole notch in the same view still glides.
+        frame_at(&mut ed, &ctx, Some(1040), vec![step(-1.0)], vec![]);
+        assert!(ed.wheel_glide.is_some(), "a wheel notch glides");
+    }
+
+    /// User report 2026-12-14 (third recording): on Windows the touchpad page stopped dead when the fingers lifted,
+    /// because the classic wheel message brings no momentum. A fast swipe now carries on like a finger swipe.
+    #[test]
+    fn a_fast_touchpad_swipe_carries_on_after_the_fingers_lift() {
+        let (mut ed, ctx) = scrolling(6);
+        let at = ed.canvas_rect.unwrap().center();
+        frame_at(
+            &mut ed,
+            &ctx,
+            Some(1000),
+            vec![egui::Event::PointerMoved(at)],
+            vec![],
+        );
+        let step = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: vec2(0.0, -0.5),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        };
+        // Position in the notebook (the offset is relative to the current page, which changes on the way).
+        let y = |ed: &Editor| ed.doc_origin(&ed.doc_layout()).y;
+        let start = y(&ed);
+        // 12 steps of 20 points every 8 ms (2500 points per second), then the fingers lift.
+        let mut t = 1008;
+        for _ in 0..12 {
+            frame_at(&mut ed, &ctx, Some(t), vec![step.clone()], vec![]);
+            t += 8;
+        }
+        let swiped = start - y(&ed);
+        assert!(
+            (swiped - 240.0).abs() < 0.01,
+            "steps move at once: {swiped}"
+        );
+        // Within 50 ms after the last step the fingers may still move: no momentum yet.
+        let last = t - 8;
+        while t < last + 40 {
+            frame_at(&mut ed, &ctx, Some(t), vec![], vec![]);
+            assert!(ed.fling.is_none(), "{} ms after the last step", t - last);
+            t += 8;
+        }
+        // After the lift the page carries on and then comes to rest.
+        let mut out = None;
+        for _ in 0..250 {
+            t += 8;
+            out = Some(frame_at(&mut ed, &ctx, Some(t), vec![], vec![]));
+        }
+        let carried = start - y(&ed) - swiped;
+        assert!(carried > 300.0, "momentum after the lift: {carried} points");
+        assert!(ed.fling.is_none(), "comes to rest");
+        let resting = out
+            .unwrap()
+            .viewport_output
+            .values()
+            .all(|v| !v.repaint_delay.is_zero());
+        assert!(resting, "no frames at rest");
     }
 
     #[test]

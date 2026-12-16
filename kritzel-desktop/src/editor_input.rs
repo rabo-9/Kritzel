@@ -232,6 +232,7 @@ impl Editor {
         cx: &CanvasFrame,
     ) -> bool {
         let eraser = self.tool == Tool::Eraser || cx.pen_eraser;
+        self.angle_confirmation = None;
         let zoom = cx.view.zoom;
         // Several pages on screen: the page this press acts on (decided in the input loop, `page_for_press`).
         let press_page = if self.multi_view() {
@@ -244,6 +245,7 @@ impl Editor {
         let here = press_page == self.page;
         // A tap stops a running fling.
         self.fling = None;
+        self.stop_wheel_motion();
         self.fling_tracker.clear();
         // Frame clip and PDF text selection take precedence over drawing and selecting.
         // A short tap inside the clip still counts for double-tap commands (so it can be switched off again).
@@ -259,6 +261,15 @@ impl Editor {
         // lie under a marker (PDF text selected by the mouse, links, the comment tool), so a marker on PDF text
         // can still be dragged away (bug report 2026-11-23).
         if !eraser && self.begin_comment_drag(s, x, y) {
+            return false;
+        }
+        // The value of an angle: a tap opens its dialog (pen and mouse; a finger's tap comes through panning).
+        if !eraser && here && self.begin_angle_tap(s, x, y) {
+            return false;
+        }
+        // A handle of the selected signal or an axis end of the selected coordinate system (pen, mouse and finger).
+        if !eraser && here && self.begin_signal_drag(s.src, x, y) {
+            self.tip_gestures.cancel();
             return false;
         }
         // Comment tool: this gesture becomes a comment (tap, drag over PDF text or an area).
@@ -555,6 +566,12 @@ impl Editor {
     fn pen_move(&mut self, ui: &Ui, s: &crate::pen::Sample, mut x: f32, mut y: f32) -> bool {
         self.move_press_hold(s.pos);
         self.move_pen_wheel_arm(s.pos);
+        if self.move_angle_tap(s.pos) {
+            return false;
+        }
+        if self.move_signal_drag(s.src, x, y) {
+            return false;
+        }
         if self.move_comment_tool(x, y)
             || self.move_comment_drag(s, x, y)
             || self.frame_edit_move(x, y)
@@ -713,6 +730,12 @@ impl Editor {
         use kritzel_core::tip_gestures::TapResult;
         self.pointer.hold = None;
         self.pointer.wheel_arm = None;
+        if self.finish_angle_tap(s.pos) {
+            return false;
+        }
+        if self.finish_signal_drag(s.src, x, y) {
+            return false;
+        }
         if self.finish_comment_drag(x, y) || self.frame_edit_up() {
             return false;
         }
@@ -787,6 +810,27 @@ impl Editor {
         self.predict_origin = None;
         self.predict_time_ms = None;
         self.shape_hold.cancel();
+        // A pen tap on a signal (or on the axes of a coordinate system) selects it instead of leaving a dot, so its
+        // handles show (user wish 2026-12-14).
+        if s.src == Source::Stift
+            && self.live.is_some()
+            && self.held_shapes.is_empty()
+            && !self.read_only
+            && cx.rect.contains(s.pos)
+            && self
+                .tip_gestures
+                .is_short_tap(cx.tip_time, s.pos.x as f64, s.pos.y as f64)
+            && let Some(id) = self.signal_tap_target(x as f64, y as f64)
+        {
+            self.tip_gestures.cancel();
+            self.sel = vec![id];
+            self.sel_bar = None;
+            self.live = None;
+            self.ruler_edge = None;
+            self.cancel_shape_hold();
+            self.selection_scene = None;
+            return false;
+        }
         if s.src == Source::Stift
             && self.live.is_some()
             && self.held_shapes.is_empty()
@@ -885,7 +929,10 @@ impl Editor {
                 self.finish_live_stroke(l, tip_result);
             } else {
                 self.adjust_held_shapes(x as f64, y as f64);
-                self.commit_held_shapes(l);
+                self.commit_held_shapes(l, cx.tip_time);
+                if self.angle_confirmation.is_some() {
+                    ui.ctx().request_repaint();
+                }
             }
         }
         true
@@ -1043,6 +1090,14 @@ impl Editor {
             tip_result,
             kritzel_core::tip_gestures::TapResult::Pending { .. }
         ) && self.try_mark_pdf_text(&el)
+        {
+            return;
+        }
+        // Drawn into a coordinate system: a signal (Dirac, rectangle, sine …) when it is clearly one.
+        if !matches!(
+            tip_result,
+            kritzel_core::tip_gestures::TapResult::Pending { .. }
+        ) && self.try_signal(&el)
         {
             return;
         }

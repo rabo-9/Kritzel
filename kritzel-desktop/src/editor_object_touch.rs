@@ -423,6 +423,9 @@ impl Editor {
     }
 
     pub(super) fn grip_cursor(&self, x: f32, y: f32, zoom: f32) -> Option<egui::CursorIcon> {
+        if let Some(cursor) = self.signal_cursor(x, y, zoom) {
+            return Some(cursor);
+        }
         let grip = if let Some(ShapeTouch {
             mode: ShapeTouchMode::Grip { grip, .. },
             ..
@@ -512,6 +515,7 @@ impl Editor {
 
     pub(super) fn move_object_touch(&mut self, source: Source, pos: Pos2, x: f32, y: f32) -> bool {
         let snap_radius = self.snap_radius_at(16.0);
+        let angle_magnet = self.snap_angle_on();
         if let Some(touch) = &mut self.shape_touch
             && let ShapeTouchMode::Grip {
                 grip,
@@ -540,6 +544,13 @@ impl Editor {
                 {
                     preview.p = out;
                     self.snap_hint = (hint != Default::default()).then_some(hint);
+                }
+                // A leg of an angle snaps its value (right angles, steps of 15°, whole degrees) with the magnet on.
+                if let Some(index @ (0 | 2)) = grip.endpoint_index()
+                    && preview.k == kritzel_core::angle_shape::KIND
+                    && angle_magnet
+                {
+                    kritzel_core::angle_shape::snap_leg(&mut preview, index);
                 }
                 // Frame handles (rectangle, triangle, diamond, star, ellipse): a corner or side snaps to edges and
                 // corners of other shapes.
@@ -799,6 +810,7 @@ impl Editor {
         self.hand_tap = None;
         self.pan_from = None;
         self.fling = None;
+        self.stop_wheel_motion();
         self.fling_tracker.clear();
         self.pinch_target = Some(target);
         Some(target)

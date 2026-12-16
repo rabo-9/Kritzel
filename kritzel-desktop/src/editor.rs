@@ -139,6 +139,8 @@ mod diagram_ui;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "editor_export.rs"]
 mod export;
+#[path = "editor_geometry.rs"]
+mod geometry_ui;
 #[path = "editor_gestures.rs"]
 mod gestures;
 #[path = "editor_header_dialogs.rs"]
@@ -167,6 +169,8 @@ mod pen_actions;
 mod pen_sets;
 #[path = "editor_pointer.rs"]
 mod pointer;
+#[path = "editor_signal.rs"]
+mod signal_ui;
 /// The app menu rows, also for menus outside the editor (header bar, library); see docs/UI_STYLE.md.
 pub(crate) use pointer::{menu_caption, menu_choice, menu_row, menu_separator, menu_width};
 #[path = "editor_changes.rs"]
@@ -545,6 +549,12 @@ pub struct Editor {
     pub hover_opacity: u8,
     /// Progress ring at the pen tip while holding (setting `holdAnimation`).
     pub hold_animation: bool,
+    /// Held shapes in a color of their own (setting `shapeColors`).
+    pub shape_colors: kritzel_core::shape_colors::ShapeColors,
+    /// Look of new shapes: 0 clean, 1 hand-drawn, 2 sketchy (setting `shapeSketch`).
+    pub shape_sketch: u8,
+    /// The look was changed in the shape menu: written back into the settings.
+    shape_sketch_changed: bool,
     /// Show compact text labels under icon-only ribbon buttons (setting `showIconLabels`).
     pub show_icon_labels: bool,
     pub ribbon_draw_tools: u16,
@@ -711,6 +721,8 @@ pub struct Editor {
     hold_ring: Option<(f64, f64, f32)>,
     /// Offer to turn the last held shape back into handwriting.
     keep_ink: Option<shape_hold::KeepInk>,
+    /// Offer to show the annotation of the angle that was just drawn.
+    angle_confirmation: Option<shape_hold::AngleConfirmation>,
     /// Active Pomodoro / focus countdown timer shown on the canvas.
     focus_timer: Option<tools::FocusTimer>,
     hold_adjustment: Option<(kritzel_core::shape_hold::Adjustment, Vec<Element>)>,
@@ -836,6 +848,8 @@ pub struct Editor {
     clear_page_confirm: bool,
     /// Laser pointer: line (setting `laserLine`) or dot, and its trail.
     pub laser_line: bool,
+    /// Laser pointer color, 0xRRGGBB (setting `laserColor`).
+    pub laser_color: u32,
     laser: laser::LaserTrail,
     /// Look of the tool row (setting `toolRowModern`) and the labels under its buttons in that look.
     pub row_modern: bool,
@@ -1038,6 +1052,12 @@ pub struct Editor {
     block_gallery: Option<blocks_ui::BlockGallery>,
     /// "Grösse …" dialog of the selection menu: scale the selection by an exact factor.
     size_dialog: Option<sel_bar::SizeDialog>,
+    /// Open "Winkel" or "Welle" dialog (`editor_geometry`).
+    geometry_dialog: Option<geometry_ui::GeometryDialog>,
+    /// Pen or mouse pressed on the value of an angle (the angle's id): a tap opens its dialog.
+    angle_tap: Option<(TextTap, String)>,
+    /// Whether the one selected curve is a wave (`editor_geometry::selected_wave`).
+    wave_cache: geometry_ui::WaveCache,
     /// Choice "Deckend" of the fill menu (`None` = follow the selection).
     fill_solid: Option<bool>,
     ruler: Option<kritzel_core::ruler::Ruler>,
@@ -1085,6 +1105,10 @@ pub struct Editor {
     endless_menu_open: bool,
     /// Momentum after a finger swipe in the continuous view.
     fling: Option<kritzel_core::scroll_view::Fling>,
+    /// Mouse wheel notches still gliding in the continuous view and on an endless canvas (`wheel_glide_step`).
+    wheel_glide: Option<kritzel_core::scroll_view::WheelGlide>,
+    /// Touchpad steps in the continuous view, for momentum after the fingers lift (`wheel_glide_step`).
+    touchpad: kritzel_core::scroll_view::TouchpadScroll,
     fling_tracker: kritzel_core::scroll_view::FlingTracker,
     /// Last seen view and pointer position (follow-ups only on change).
     follow_seen: Option<(Vec2, f32, Option<Pos2>)>,
@@ -1109,6 +1133,10 @@ pub struct Editor {
     /// Pen icons of the classic view (only the tip carries the pen color), rasterized per kind and color.
     symbol_art: crate::pen_art::PenArt,
     diagram: diagram_ui::DiagramState,
+    /// Coordinate systems and their signals (`editor_signal`).
+    signal: signal_ui::SignalState,
+    /// Counts every change of the page's elements (`invalidate_shapes`), for caches keyed on it.
+    shapes_gen: u64,
 }
 
 fn round2(v: f64) -> f64 {
@@ -1244,6 +1272,9 @@ impl Editor {
             hover_style: HoverStyle::Ring,
             hover_opacity: 100,
             hold_animation: true,
+            shape_colors: Default::default(),
+            shape_sketch: 0,
+            shape_sketch_changed: false,
             show_icon_labels: false,
             ribbon_draw_tools: kritzel_core::settings::DEFAULT_RIBBON_DRAW_TOOLS,
             triple_tip: true,
@@ -1341,6 +1372,7 @@ impl Editor {
             pen_wheel_delay: 800,
             hold_ring: None,
             keep_ink: None,
+            angle_confirmation: None,
             focus_timer: None,
             hold_adjustment: None,
             shape_recognition: true,
@@ -1422,6 +1454,7 @@ impl Editor {
             erased_covers: Vec::new(),
             clear_page_confirm: false,
             laser_line: true,
+            laser_color: kritzel_core::settings::LASER_RED,
             laser: Default::default(),
             row_modern: false,
             row_labels: Vec::new(),
@@ -1528,6 +1561,9 @@ impl Editor {
             search_marks: Vec::new(),
             block_gallery: None,
             size_dialog: None,
+            geometry_dialog: None,
+            angle_tap: None,
+            wave_cache: None,
             fill_solid: None,
             ruler: None,
             ruler_edge: None,
@@ -1558,6 +1594,8 @@ impl Editor {
             text_icons: Icons::default(),
             symbol_art: Default::default(),
             diagram: Default::default(),
+            signal: Default::default(),
+            shapes_gen: 0,
             gesture: Default::default(),
             scroll_pages: false,
             endless_canvas_mode: Default::default(),
@@ -1565,6 +1603,8 @@ impl Editor {
             endless_edge: None,
             endless_menu_open: false,
             fling: None,
+            wheel_glide: None,
+            touchpad: Default::default(),
             fling_tracker: Default::default(),
             follow_seen: None,
             hand_tap: None,
@@ -1615,6 +1655,7 @@ impl Editor {
     fn invalidate_shapes(&mut self) {
         self.cache.clear();
         self.finished_page = None;
+        self.shapes_gen = self.shapes_gen.wrapping_add(1);
     }
     fn snapshot(&mut self) {
         let s = self.elements().to_vec();
@@ -2069,6 +2110,7 @@ impl Editor {
                 .as_ref()
                 .is_some_and(blocks_ui::BlockGallery::has_dialog)
             || self.size_dialog.is_some()
+            || self.geometry_dialog.is_some()
             || self.alignment.is_some()
             // An open comment leaves the page behind to pan and scroll (`canvas`, `pan_only`).
             || self.split.editor.as_ref().is_some_and(|right| {
@@ -2076,6 +2118,7 @@ impl Editor {
                     || right.comment.is_some()
                     || right.media.has_dialog()
                     || right.size_dialog.is_some()
+                    || right.geometry_dialog.is_some()
             })
             || self.link_prompt.is_some()
             || self.delete_page_prompt
@@ -2438,6 +2481,7 @@ impl Editor {
         self.search_dialog(ui, th, icons);
         self.block_gallery_ui(ui, th, gallery_rect);
         self.size_dialog_ui(ui, th);
+        self.geometry_dialog_ui(ui, th);
         if let Some(error) = self.delete_page_dialog(ui, th) {
             act = Some(EdAction::Toast(error));
         }
@@ -3134,6 +3178,7 @@ impl Editor {
     }
 
     fn do_undo(&mut self) {
+        self.angle_confirmation = None;
         // An open comment takes undo and redo of the main toolbar (its sheet has its own history).
         if self.comment_history(false) {
             return;
@@ -3166,6 +3211,7 @@ impl Editor {
         }
     }
     fn do_redo(&mut self) {
+        self.angle_confirmation = None;
         if self.comment_history(true) {
             return;
         }
@@ -5746,6 +5792,7 @@ impl Editor {
                 self.fling_tracker.clear();
             }
             self.fling = None;
+            self.stop_wheel_motion();
         } else {
             self.finger_pinch(multi, now);
         }
@@ -5767,6 +5814,7 @@ impl Editor {
         {
             self.wheel_navigation(ui, &resp, rect, pen, multi);
         }
+        self.wheel_glide_step(ui.ctx(), rect);
         self.enforce_locked_view(rect);
         if self.scroll_mode() {
             if fitting {
@@ -5806,6 +5854,7 @@ impl Editor {
             tip_time,
         };
 
+        self.show_angle_confirmation(ui, th, &cx);
         let newest = self.handle_pen_samples(ui, pen, &cx, pinch.is_some() || palm_blocked);
         self.tick_press_hold(ui);
         self.tick_pen_wheel(ui);
@@ -5834,7 +5883,7 @@ impl Editor {
         // Highlight commented places below the ink.
         self.paint_comment_anchors(&painter, rect, view);
         let mut shapes = self.paint_finished(ui, &painter, rect, view);
-        self.push_live_shapes(&painter, view, &mut shapes);
+        self.push_live_shapes(&painter, th, view, &mut shapes);
         painter.extend(shapes);
         self.paint_changes(ui, &painter, rect, view);
         self.paint_pinned_task(&painter, rect, view);
@@ -5847,6 +5896,8 @@ impl Editor {
         let to_screen = move |x, y| view.to_screen(x, y);
         self.paint_ruler(&painter, view.zoom, &to_screen);
         self.paint_selection(&painter, th, rect, view);
+        self.update_signal_focus(ui, view);
+        self.paint_signal_ui(&painter, th, view);
         self.paint_comment_drag(&painter, view);
         self.paint_comment_tool(&painter, th, view);
         self.paint_diagram_marker(ui, &painter, view);

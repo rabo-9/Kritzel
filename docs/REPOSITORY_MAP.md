@@ -6,6 +6,9 @@ rules remain in [ARCHITECTURE.md](../ARCHITECTURE.md) and
 [PERFORMANCE_RULES.md](stift-latenz/PERFORMANCE_RULES.md).
 Recheck branch tips and affected code before using this dated inventory.
 
+The subsequent [quick setup guide](QUICK_SETUP.md) documents profile mappings,
+first-run migration and validation for the shared onboarding UI.
+
 ## Branch baseline
 
 | Reference | Reviewed tip | Meaning |

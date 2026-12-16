@@ -1,0 +1,385 @@
+//! Document browser for the Goodnotes view. Storage, selection and previews belong to Library.
+use super::*;
+
+impl Library {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn folder_cover(
+        &self,
+        ui: &mut Ui,
+        r: Rect,
+        name: &str,
+        count: Option<usize>,
+        color: Color32,
+        favorite: bool,
+        th: &Theme,
+        id: &str,
+    ) -> egui::Response {
+        if !self.goodnotes_view {
+            return folder_tile(ui, r, name, count, color, favorite, th, id);
+        }
+        let hit = ui.interact(r, ui.scope_id().with(("tile", id)), Sense::click());
+        let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
+        let cover = Rect::from_min_max(
+            r.min + vec2(r.width() * 0.13, 7.0),
+            r.max - vec2(r.width() * 0.13, 39.0),
+        );
+        let front = color.lerp_to_gamma(Color32::WHITE, if hit.hovered() { 0.45 } else { 0.30 });
+        let back = color.lerp_to_gamma(Color32::BLACK, 0.12);
+        p.rect_filled(
+            Rect::from_min_size(cover.min, vec2(cover.width() * 0.34, cover.height() * 0.35)),
+            7,
+            back,
+        );
+        let mut face = cover;
+        face.min.y += cover.height() * 0.09;
+        p.rect_filled(face, 8, back);
+        face.min.y += 4.0;
+        p.rect_filled(face, 8, front);
+        if favorite {
+            p.text(
+                face.right_top() + vec2(-8.0, 6.0),
+                Align2::RIGHT_TOP,
+                "★",
+                font(14.0, W::Semi),
+                Color32::WHITE,
+            );
+        }
+        p.text(
+            pos2(r.center().x, cover.bottom() + 6.0),
+            Align2::CENTER_TOP,
+            name,
+            font(14.0, W::Medium),
+            th.ink,
+        );
+        if let Some(n) = count {
+            p.text(
+                pos2(r.center().x, cover.bottom() + 24.0),
+                Align2::CENTER_TOP,
+                n.to_string(),
+                font(10.0, W::Regular),
+                th.muted,
+            );
+        }
+        hit.on_hover_text(name)
+    }
+
+    /// Both kinds of entries share the same grid. Notebook stacks still open their chooser.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn document_covers(
+        &mut self,
+        ui: &mut Ui,
+        th: &Theme,
+        icons: &mut Icons,
+        folders: &[(String, usize)],
+        list: &[Entry],
+        left: f32,
+        cell: f32,
+        cols: usize,
+    ) -> Option<Action> {
+        let metas: Vec<_> = list.iter().map(|e| &e.meta).collect();
+        let groups = kritzel_core::notebook_new::stacks(&metas, self.stack_front);
+        let total = groups.len() + folders.len();
+        let mut act = None;
+        for start in (0..total).step_by(cols) {
+            let end = (start + cols).min(total);
+            let h = (start..end)
+                .filter_map(|i| groups.get(i))
+                .map(|g| self.card_height(&list[g[0]], cell))
+                .fold(cell / 1.2, f32::max);
+            let (row, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), h + GAP), Sense::hover());
+            for i in start..end {
+                let origin = pos2(left + (i - start) as f32 * (cell + GAP), row.top());
+                if let Some(group) = groups.get(i) {
+                    let e = &list[group[0]];
+                    let rect = Rect::from_min_size(origin, vec2(cell, self.card_height(e, cell)));
+                    match self.card_with(ui, th, icons, e, rect, false) {
+                        Some(Action::Open(_)) if group.len() > 1 => {
+                            self.stack_popup =
+                                Some(group.iter().map(|&j| list[j].clone()).collect())
+                        }
+                        Some(next) => act = Some(next),
+                        None => {}
+                    }
+                } else {
+                    let (path, count) = &folders[i - groups.len()];
+                    let r = Rect::from_min_size(origin, vec2(cell, cell / 1.2));
+                    let hit = self.folder_cover(
+                        ui,
+                        r,
+                        path.rsplit('/').next().unwrap_or(path),
+                        Some(*count),
+                        self.folder_rgb(path),
+                        self.info.fav_folders.contains(path),
+                        th,
+                        path,
+                    );
+                    if self.selecting() {
+                        selection_mark(ui, r, self.selected_folders.contains(path), th);
+                    }
+                    if hit.clicked() {
+                        if self.selecting() || ui.input(|i| i.modifiers.command) {
+                            toggle(&mut self.selected_folders, path.clone());
+                        } else {
+                            self.folder = path.clone();
+                            self.chip = Chip::All;
+                        }
+                    }
+                    if let Some(next) = self.folder_menu(&hit, path, th) {
+                        act = Some(next);
+                    }
+                }
+            }
+        }
+        act
+    }
+
+    pub(super) fn documents_ui(
+        &mut self,
+        ui: &mut Ui,
+        th: &Theme,
+        icons: &mut Icons,
+        compact: bool,
+    ) -> Option<Action> {
+        let full = ui.max_rect();
+        let wide = full.width() >= 700.0;
+        let side = if wide {
+            (full.width() * 0.25).clamp(170.0, 260.0)
+        } else {
+            0.0
+        };
+        let mut action = None;
+        ui.painter().rect_filled(full, 0, th.bg);
+        let area = Rect::from_min_max(full.min + vec2(side, 0.0), full.max);
+        let mut main = ui.new_child(egui::UiBuilder::new().max_rect(area.shrink2(vec2(12.0, 4.0))));
+        main.set_clip_rect(main.max_rect());
+        if wide {
+            let r = Rect::from_min_size(full.min, vec2(side, full.height()));
+            ui.painter().rect_filled(r, 0, th.surface2);
+            let mut nav = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink(12.0)));
+            nav.add_space(18.0);
+            self.documents_navigation(&mut nav, th, icons);
+        }
+        main.horizontal_wrapped(|ui| {
+            if !wide {
+                let menu =
+                    crate::widgets::icon_button(ui, th, icons, "r_side", false, "Navigation");
+                egui::Popup::menu(&menu)
+                    .app_menu()
+                    .show(|ui| self.documents_navigation(ui, th, icons));
+            }
+            if !self.folder.is_empty() || (!self.in_subjects() && self.has_subjects()) {
+                if crate::widgets::icon_button(ui, th, icons, "m_back", false, "Zurück").clicked()
+                {
+                    if self.folder.is_empty() {
+                        self.open_subjects();
+                    } else {
+                        self.folder = self
+                            .folder
+                            .rsplit_once('/')
+                            .map_or(String::new(), |(p, _)| p.to_owned());
+                    }
+                }
+            }
+            let title = if self.in_trash {
+                crate::i18n::t("Papierkorb").to_string()
+            } else if self.chip == Chip::Fav {
+                crate::i18n::t("Favoriten").to_string()
+            } else if self.folder.is_empty() {
+                crate::i18n::t("Dokumente").to_string()
+            } else {
+                self.folder
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            ui.label(
+                egui::RichText::new(title)
+                    .font(font(23.0, W::Semi))
+                    .color(th.ink),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::icon_button(ui, th, icons, "m_settings", false, "Einstellungen")
+                    .clicked()
+                {
+                    action = Some(Action::Settings);
+                }
+                if crate::widgets::icon_button(
+                    ui,
+                    th,
+                    icons,
+                    "m_search",
+                    self.search_open,
+                    "In allen Heften suchen",
+                )
+                .clicked()
+                {
+                    self.search_open = !self.search_open;
+                    self.query.clear();
+                    self.search_focus = self.search_open;
+                }
+            });
+        });
+        if self.search_open {
+            let field = main.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .hint_text(crate::i18n::t("In allen Heften suchen …")),
+            );
+            if std::mem::take(&mut self.search_focus) {
+                field.request_focus();
+            }
+        }
+        let subjects = self.in_subjects();
+        main.horizontal_wrapped(|ui| {
+            if !subjects && !self.in_trash {
+                let at = ui.cursor().min;
+                if let Some(order) = self.sort_button(
+                    ui,
+                    &ui.painter().clone(),
+                    th,
+                    icons,
+                    at.x,
+                    at.x + 132.0,
+                    at.y,
+                ) {
+                    action = Some(Action::Sort(order));
+                }
+                ui.allocate_space(vec2(132.0, 38.0));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let at = ui.available_rect_before_wrap().right_top();
+                if let Some(view) = self.view_button(
+                    ui,
+                    &ui.painter().clone(),
+                    th,
+                    icons,
+                    at.x - 36.0,
+                    at.y,
+                    compact,
+                ) {
+                    action = Some(view);
+                }
+                ui.allocate_space(vec2(40.0, 38.0));
+                if subjects {
+                    if crate::widgets::chip(ui, th, true, "Fach verknüpfen").clicked() {
+                        action = Some(Action::Locations);
+                    }
+                } else if !self.in_trash && self.directory.is_some() {
+                    let new = crate::widgets::chip(ui, th, true, "+ Neu");
+                    let menu = NewMenu {
+                        endless: self.new_endless,
+                        folder: &self.folder,
+                        new_folder: Some("Neuer Ordner"),
+                        hints: false,
+                        quick: true,
+                    };
+                    egui::Popup::menu(&new).app_menu().show(|ui| {
+                        new_menu::scrolling(ui, NewMenu::WIDTH, |ui| {
+                            if let Some(n) = menu.show(ui, th, icons) {
+                                action = Some(Action::New(n));
+                            }
+                        })
+                    });
+                }
+            });
+        });
+        if self.selecting() {
+            let (r, _) =
+                main.allocate_exact_size(vec2(main.available_width(), 56.0), Sense::hover());
+            if let Some(a) = self.selection_bar(&mut main, r, th, icons) {
+                action = Some(a);
+            }
+        }
+        if !subjects && self.directory.is_none() {
+            if crate::widgets::chip(&mut main, th, true, "Ordner wählen").clicked() {
+                action = Some(Action::PickRoot);
+            }
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt((
+                    "documents",
+                    &self.folder,
+                    self.in_trash,
+                    self.chip == Chip::Fav,
+                ))
+                .auto_shrink([false, false])
+                .show(&mut main, |ui| {
+                    let a = if subjects {
+                        self.subjects_body(ui, th, icons, compact)
+                    } else {
+                        self.body(ui, th, icons, compact)
+                    };
+                    if a.is_some() {
+                        action = a;
+                    }
+                });
+        }
+        action
+    }
+
+    fn documents_navigation(&mut self, ui: &mut Ui, th: &Theme, icons: &mut Icons) {
+        for (label, fav) in [("Dokumente", false), ("Favoriten", true)] {
+            let selected = !self.in_trash && (self.chip == Chip::Fav) == fav;
+            if crate::editor::menu_choice(ui, icons, th, label, selected).clicked() {
+                self.folder.clear();
+                self.in_trash = false;
+                self.in_archive = false;
+                self.query.clear();
+                self.chip = if fav { Chip::Fav } else { Chip::All };
+                if fav {
+                    self.close_subjects();
+                } else if self.has_subjects() {
+                    self.open_subjects();
+                }
+            }
+        }
+        for (label, icon) in [("Geteilt", "r_share"), ("Marketplace", "m_folderOpen")] {
+            crate::editor::menu_row(ui, icons, th, icon, label, "", false)
+                .on_hover_text(crate::i18n::t("Noch nicht verfügbar"));
+        }
+        ui.add_space(12.0);
+        if crate::editor::menu_choice(ui, icons, th, "Papierkorb", self.in_trash).clicked() {
+            self.close_subjects();
+            self.in_trash = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "explicit GPU snapshot check"]
+    fn goodnotes_documents_snapshot() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let th = Theme::DARK;
+        th.apply(&ctx);
+        let mut lib = Library::new();
+        lib.goodnotes_view = true;
+        lib.subjects = ["Arbeit", "Privat", "Studium"]
+            .into_iter()
+            .map(|name| SubjectItem {
+                id: Some(name.into()),
+                name: name.into(),
+                detail: String::new(),
+                data_dir: None,
+                nextcloud: false,
+            })
+            .collect();
+        lib.open_subjects();
+        let mut icons = Icons::default();
+        for frame in 0..4 {
+            let mut out = ctx.run_ui(crate::qa_render::input(1024.0, 704.0, frame), |ui| {
+                lib.documents_ui(ui, &th, &mut icons, false);
+            });
+            if frame == 3 {
+                crate::qa_render::save(&ctx, out, 1024.0, 704.0, "goodnotes-documents");
+            } else {
+                crate::qa_render::upload(&mut out);
+                out.drop_without_applying_deltas();
+            }
+        }
+    }
+}

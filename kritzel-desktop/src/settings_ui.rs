@@ -75,6 +75,7 @@ struct Info {
 }
 #[derive(Default)]
 struct PageResult {
+    quick_setup: bool,
     close: bool,
     pick_root: bool,
     export: bool,
@@ -279,6 +280,9 @@ impl App {
             self.settings_open = false;
             self.learn_pen = false;
             search::clear(ctx);
+        }
+        if actions.quick_setup {
+            self.setup = Some(crate::setup::Setup::new(&self.cfg.settings));
         }
         if actions.pick_root {
             self.pick_root(ctx);
@@ -1568,6 +1572,32 @@ fn render_section(
     match state.section {
         // ---------------- General
         0 => {
+            let mut open_setup = false;
+            card(ui, "Schnelleinrichtung", th, result, |c| {
+                c.row(
+                    "Arbeitsweise wählen",
+                    Some("OneNote- oder Goodnotes-Profil wählen und anschließend anpassen."),
+                    |ui| {
+                        open_setup = widgets::chip(ui, th, false, "Einrichtung öffnen").clicked();
+                    },
+                );
+            });
+            result.quick_setup |= open_setup;
+            if s.goodnotes_view && !s.one_note_layout {
+                card(ui, "Goodnotes", th, result, |c| {
+                    c.switch(&mut s.stylus_only, "Nur mit dem Stift zeichnen", None);
+                    c.switch(
+                        &mut s.eraser_auto_deselect,
+                        "Radierer automatisch abwählen",
+                        None,
+                    );
+                    c.switch(&mut s.eraser_erases_pens, "Stiftstriche radieren", None);
+                    c.switch(&mut s.eraser_erases_pencil, "Bleistift radieren", None);
+                    c.switch(&mut s.eraser_erases_marker, "Textmarker radieren", None);
+                    c.switch(&mut s.eraser_erases_tape, "Klebeband radieren", None);
+                    c.switch(&mut s.tool_row_modern, "Große Werkzeugkacheln", None);
+                });
+            }
             card(ui, "Darstellung", th, result, |c| {
                 use crate::settings_preview::{Mock, tiles};
                 // Bilingual title: whoever does not understand the current language still finds it. The languages
@@ -1631,15 +1661,20 @@ fn render_section(
                     "Anordnung",
                     Some("Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite."),
                     |ui| {
-                        tiles(
+                        let mut view = if s.one_note_layout { 0 } else if s.goodnotes_view { 2 } else { 1 };
+                        if tiles(
                             ui,
                             th,
-                            &mut s.one_note_layout,
+                            &mut view,
                             &[
-                                (true, "Ribbon-Ansicht", Mock::OneNote),
-                                (false, "Klassisch", Mock::Classic),
+                                (0, "Ribbon-Ansicht", Mock::OneNote),
+                                (1, "Klassisch", Mock::Classic),
+                                (2, "Goodnotes", Mock::RowClassic),
                             ],
-                        );
+                        ) {
+                            s.one_note_layout = view == 0;
+                            s.set_goodnotes_view(view == 2);
+                        }
                     },
                 );
                 if s.one_note_layout {
@@ -1662,7 +1697,7 @@ fn render_section(
                 }
                 // Goodnotes style (classic view, user request 2026-11-30) and right below it the selection bar it decides
                 // about: the tool row takes the top, so the selection bar then always sits at the selection.
-                if !s.one_note_layout {
+                if !s.one_note_layout && !s.goodnotes_view {
                     c.switch(
                         &mut s.goodnotes_style,
                         "Werkzeugzeile oben",
@@ -1672,7 +1707,7 @@ fn render_section(
                 }
                 // In the Goodnotes style the tool row is at the top and the selection bar always at the selection, so
                 // the choice is not shown there (user wish 2026-12-01).
-                if !(s.goodnotes_style && !s.one_note_layout) {
+                if s.one_note_layout || !(s.goodnotes_style || s.goodnotes_view) {
                     c.switch(
                         &mut s.selection_bar_top,
                         "Auswahlleiste oben in der Mitte",
@@ -1683,7 +1718,7 @@ fn render_section(
                     ));
                 }
                 // Look of the tool row (only in Goodnotes style).
-                if s.goodnotes_style && !s.one_note_layout {
+                if s.goodnotes_style && !s.goodnotes_view && !s.one_note_layout {
                     c.stacked(
                         "Leistenstil",
                         Some("Klassisch: die helle Zeile unter der Kopfzeile. Modern: eine durchscheinende, runde Leiste mit Kacheln, wie die Favoritenspalte. Gilt auch für Abdecken und Lernmodus."),

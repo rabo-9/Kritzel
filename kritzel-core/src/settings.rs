@@ -212,6 +212,13 @@ pub struct Settings {
     /// After an eraser stroke, back to the tool used before (Goodnotes "Auto-Deselect"). Off by default.
     #[serde(rename = "eraserAutoDeselect")]
     pub eraser_auto_deselect: bool,
+    #[serde(rename = "goodnotesView")]
+    pub goodnotes_view: bool,
+    #[serde(
+        rename = "inactiveViewOptions",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub inactive_view_options: Option<Box<crate::setup::ViewOptions>>,
     /// Goodnotes style of the classic view (user request 2026-11-30): pen, marker and eraser get a second row with
     /// three presets and the colors; the selection bar then always sits at the selection.
     #[serde(rename = "goodnotesStyle")]
@@ -609,6 +616,8 @@ impl Default for Settings {
             eraser_erases_marker: true,
             eraser_erases_tape: true,
             eraser_auto_deselect: false,
+            goodnotes_view: false,
+            inactive_view_options: None,
             goodnotes_style: false,
             tool_bar: Default::default(),
             show_favorites: true,

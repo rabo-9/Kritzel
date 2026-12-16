@@ -23,6 +23,8 @@ use std::path::PathBuf;
 mod text_search;
 
 pub const QUICK_FOLDER: &str = "Schnelle Notizen";
+#[path = "goodnotes_library.rs"]
+mod goodnotes_library;
 #[path = "library_select.rs"]
 mod select;
 const RECENT_MAX: usize = 12;
@@ -373,6 +375,7 @@ pub struct Library {
     /// Preview in document format instead of equally sized cards (setting `libraryPreview`).
     pub preview_format: bool,
     /// Size of the notebook cards (setting `libraryCardSize`).
+    pub goodnotes_view: bool,
     pub card_size: CardSize,
     /// The plain "new notebook" is an endless one (setting), marked in the menu "Neu".
     pub new_endless: bool,
@@ -620,6 +623,7 @@ impl Library {
             pdf_rx,
             status: String::new(),
             preview_format: false,
+            goodnotes_view: false,
             card_size: CardSize::Medium,
             new_endless: false,
             sort: SortOrder::default(),
@@ -1578,6 +1582,9 @@ impl Library {
         #[cfg(not(target_arch = "wasm32"))]
         self.client_tick(ui.ctx());
         self.poll_subject_counts(ui.ctx());
+        if self.goodnotes_view {
+            return self.documents_ui(ui, th, icons, compact);
+        }
         let subjects_overview = self.in_subjects();
         let full = ui.max_rect();
         let p = ui.painter().clone();
@@ -2288,7 +2295,10 @@ impl Library {
             return act;
         }
 
-        if compact {
+        let cover_grid = self.goodnotes_view && !compact;
+        if cover_grid {
+            act = self.document_covers(ui, th, icons, &folders, &list, left, cell, cols);
+        } else if compact {
             ui.add_space(8.0);
             for (path, _) in &folders {
                 let (row, hit) = compact_row(ui, ("folder", path), true, th);
@@ -2331,7 +2341,8 @@ impl Library {
                     );
                     let name = k.rsplit('/').next().unwrap_or(k).to_string();
                     let fav = self.info.fav_folders.contains(k);
-                    let tile = folder_tile(ui, tr, &name, Some(*n), self.folder_rgb(k), fav, th, k);
+                    let tile =
+                        self.folder_cover(ui, tr, &name, Some(*n), self.folder_rgb(k), fav, th, k);
                     let chosen = self.selected_folders.contains(k);
                     if chosen || self.selecting() {
                         selection_mark(ui, tr, chosen, th);
@@ -2353,7 +2364,8 @@ impl Library {
         }
 
         // Recently opened (start page only, only notebooks really opened)
-        if !compact
+        if !self.goodnotes_view
+            && !compact
             && self.folder.is_empty()
             && self.chip == Chip::All
             && q.is_empty()
@@ -2443,7 +2455,7 @@ impl Library {
             }
         }
 
-        if !list.is_empty() {
+        if !cover_grid && !list.is_empty() {
             if !folders.is_empty() {
                 header(ui, th, "Hefte", 12.0);
             }
@@ -2600,7 +2612,7 @@ impl Library {
                     subject.name.clone()
                 };
                 let count = self.subject_counts.get(&subject.id).copied();
-                let tile = folder_tile(
+                let tile = self.folder_cover(
                     ui,
                     tr,
                     &display_name,
@@ -3252,13 +3264,15 @@ impl Library {
         } else {
             r
         };
-        p.rect(
-            r,
-            CornerRadius::same(24),
-            th.surface,
-            Stroke::new(0.5, th.line),
-            StrokeKind::Inside,
-        );
+        if !self.goodnotes_view {
+            p.rect(
+                r,
+                CornerRadius::same(24),
+                th.surface,
+                Stroke::new(0.5, th.line),
+                StrokeKind::Inside,
+            );
+        }
         // Preview: fixed box, or (document format) in aspect ratio; never taller than the card allows.
         let thumb_h = self
             .thumb_height(e, r.width())
@@ -3522,16 +3536,15 @@ impl Library {
         } else {
             e.meta.title.clone()
         };
+        let (label_x, align) = if self.goodnotes_view {
+            (r.center().x, Align2::CENTER_TOP)
+        } else {
+            (r.left() + 16.0, Align2::LEFT_TOP)
+        };
+        p.text(pos2(label_x, ty), align, shown, font(15.0, W::Semi), th.ink);
         p.text(
-            pos2(r.left() + 16.0, ty),
-            Align2::LEFT_TOP,
-            shown,
-            font(15.0, W::Semi),
-            th.ink,
-        );
-        p.text(
-            pos2(r.left() + 16.0, ty + 20.0),
-            Align2::LEFT_TOP,
+            pos2(label_x, ty + 20.0),
+            align,
             date_shown(e.meta.modified),
             font(11.0, W::Medium),
             th.muted,
@@ -5671,7 +5684,8 @@ mod subjects_overview_tests {
         lib.open_subjects();
         assert!(lib.in_subjects());
 
-        for compact in [false, true] {
+        for (compact, goodnotes) in [(false, false), (true, false), (false, true), (true, true)] {
+            lib.goodnotes_view = goodnotes;
             let ctx = egui::Context::default();
             crate::theme::install_fonts(&ctx);
             let mut icons = Icons::default();

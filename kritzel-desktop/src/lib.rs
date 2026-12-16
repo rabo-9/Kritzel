@@ -101,6 +101,7 @@ mod render;
 mod screen_clip;
 mod settings_preview;
 mod settings_ui;
+mod setup;
 mod text_render;
 mod theme;
 mod title_bar;
@@ -125,6 +126,7 @@ use web_time::Instant;
 /// Desktop app settings (file `config.json` in the system's configuration folder).
 #[derive(Default)]
 struct Config {
+    setup_completed: bool,
     root: Option<PathBuf>,
     locations: kritzel_core::notebook_locations::NotebookLocations,
     settings: kritzel_core::settings::Settings,
@@ -262,6 +264,12 @@ impl Config {
             };
         }
         Config {
+            // Existing installations keep their preferences. Only a genuinely
+            // absent configuration starts the first-run guide automatically.
+            setup_completed: v
+                .get("quickSetupCompleted")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(v.is_object()),
             root: v.get("root").and_then(|r| r.as_str()).map(PathBuf::from),
             locations: v
                 .get("notebookLocations")
@@ -278,6 +286,7 @@ impl Config {
     }
     fn json(&self) -> serde_json::Value {
         let mut value = self.extra.clone();
+        value.insert("quickSetupCompleted".into(), self.setup_completed.into());
         value.insert("root".into(), serde_json::json!(self.root));
         value.insert(
             "notebookLocations".into(),
@@ -369,6 +378,7 @@ struct AutoSync {
 }
 
 struct App {
+    setup: Option<setup::Setup>,
     #[cfg(target_os = "ios")]
     pencil_pointer: ios::PencilPointer,
     cfg: Config,
@@ -716,6 +726,7 @@ impl App {
         }
         let show_stats = cfg.settings.show_perf;
         let mut app = App {
+            setup: (!cfg.setup_completed && !cfg!(test)).then(|| setup::Setup::new(&cfg.settings)),
             #[cfg(target_os = "ios")]
             pencil_pointer: Default::default(),
             root_dialog: None,
@@ -1924,6 +1935,19 @@ impl eframe::App for App {
             qa.tick(&ctx);
         }
         let th = self.theme(&ctx);
+        if self.setup.is_some() {
+            let theme = (ctx.theme(), th.dark);
+            if self.applied_theme != Some(theme) {
+                th.apply(&ctx);
+                self.applied_theme = Some(theme);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            self.autosave(&ctx, false);
+            self.setup_ui(&ctx, &th);
+            #[cfg(target_arch = "wasm32")]
+            crate::web::end_frame(self);
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             // Once per session: permanently delete notebooks that have been in the trash for more than 30 days (also
@@ -2230,14 +2254,27 @@ impl eframe::App for App {
             let frame = title_bar::shown(&ctx, &self.cfg.settings);
             let classic = !self.cfg.settings.one_note_layout;
             let mut tab_action = None;
-            let (body, action) =
-                title_bar::plain_bar(ui, &th, notebook_tabs::HEAD_HEIGHT, frame, |row, rect| {
+            let tab_theme = if self.cfg.settings.goodnotes_view && classic && self.document_open() {
+                Theme {
+                    head: egui::Color32::from_rgb(35, 49, 87),
+                    ..Theme::DARK
+                }
+            } else {
+                th
+            };
+            let (body, action) = title_bar::plain_bar(
+                ui,
+                &tab_theme,
+                notebook_tabs::HEAD_HEIGHT,
+                frame,
+                |row, rect| {
                     if classic {
-                        tab_action = self.classic_tab_strip(row, rect, &th);
+                        tab_action = self.classic_tab_strip(row, rect, &tab_theme);
                     } else if frame {
                         title_bar::add_caption_rect(rect);
                     }
-                });
+                },
+            );
             tabbed_body = body;
             if action == Some(title_bar::BarAction::Home) {
                 self.go_home();
@@ -2304,7 +2341,10 @@ impl eframe::App for App {
             ed.math_mode = self.cfg.settings.math_mode;
             ed.schematic_mode = self.cfg.settings.schematic_mode;
             // Goodnotes style (classic view): the tool row takes the top, so the selection bar sits at the selection.
-            let goodnotes = self.cfg.settings.goodnotes_style && !self.cfg.settings.one_note_layout;
+            ed.goodnotes_view =
+                self.cfg.settings.goodnotes_view && !self.cfg.settings.one_note_layout;
+            let goodnotes = ed.goodnotes_view
+                || (self.cfg.settings.goodnotes_style && !self.cfg.settings.one_note_layout);
             if goodnotes && !ed.goodnotes {
                 ed.apply_tool_bar();
                 ed.sync_eraser_from_bar();
@@ -3145,6 +3185,8 @@ impl eframe::App for App {
                 let _ = self.cfg.save();
                 self.toast(format!("{quick} schnelle Notizen warten auf Sortierung"));
             }
+            self.lib.goodnotes_view =
+                self.cfg.settings.goodnotes_view && !self.cfg.settings.one_note_layout;
             self.lib.stack_front = self.cfg.settings.stack_notebook_front;
             self.lib.preview_format = self.cfg.settings.library_preview == "format";
             self.lib.new_endless = self.cfg.settings.new_notes_endless;

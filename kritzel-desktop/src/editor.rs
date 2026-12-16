@@ -213,6 +213,8 @@ mod shape_hold;
 #[path = "editor_split.rs"]
 mod split;
 pub(crate) use split::Split as AlongsidePdf;
+#[path = "goodnotes_toolbar.rs"]
+mod goodnotes_toolbar;
 #[path = "editor_study.rs"]
 mod study;
 #[path = "editor_tool_row.rs"]
@@ -809,6 +811,7 @@ pub struct Editor {
     extra_pen: &'static str,
     /// Goodnotes style of the classic view (setting `goodnotesStyle`): Pen and Marker buttons, no color/width pill,
     /// a tool row below the header (`editor_tool_row.rs`).
+    pub goodnotes_view: bool,
     pub goodnotes: bool,
     /// Presets of the tool row (setting `toolBar`); `tool_bar_changed` asks the app to store them.
     pub tool_bar: kritzel_core::tool_bar::ToolBarPresets,
@@ -1401,6 +1404,7 @@ impl Editor {
             toolbar_order: vec![],
             fav_hint_seen: false,
             extra_pen: "BRUSH",
+            goodnotes_view: false,
             goodnotes: false,
             tool_bar: Default::default(),
             tool_bar_changed: false,
@@ -2110,6 +2114,8 @@ impl Editor {
             None
         } else if self.one_note_layout {
             self.ribbon_bar(ui, bar, th, icons)
+        } else if self.goodnotes_view {
+            self.goodnotes_header(ui, bar, th, icons)
         } else {
             self.top_bar(ui, bar, th, icons)
         };

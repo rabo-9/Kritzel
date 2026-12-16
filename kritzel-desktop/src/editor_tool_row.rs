@@ -246,6 +246,11 @@ impl Editor {
         let row_h = if modern { ROW_H_MODERN } else { ROW_H };
         self.row_labels.clear();
         // The menus take the app's theme and derive the row's look themselves (their switches keep the accent).
+        let th = if self.goodnotes_view {
+            &Theme::DARK
+        } else {
+            th
+        };
         let base_theme = *th;
         let row_theme = self.row_theme(th);
         let th = &row_theme;
@@ -262,6 +267,8 @@ impl Editor {
         let width_at = |fold: u8| {
             let pens = if fold >= 1 {
                 COMPACT_W
+            } else if self.goodnotes_view {
+                COMPACT_W + 4.0 * BTN
             } else {
                 ROW_PENS.len() as f32 * BTN
             };
@@ -318,6 +325,8 @@ impl Editor {
                     Row::Pen => {
                         x = if fold >= 1 {
                             self.row_pen_button(ui, &p, th, icons, x, cy)
+                        } else if self.goodnotes_view {
+                            self.drawing_tools(ui, &p, th, icons, x, cy)
                         } else {
                             self.row_pens(ui, &p, th, x, cy)
                         };
@@ -373,6 +382,48 @@ impl Editor {
                 }
             });
         self.row_menus(ui, &base_theme, icons, row);
+    }
+
+    fn drawing_tools(
+        &mut self,
+        ui: &mut Ui,
+        p: &egui::Painter,
+        th: &Theme,
+        icons: &mut Icons,
+        x: f32,
+        cy: f32,
+    ) -> f32 {
+        let mut x = self.row_pen_button(ui, p, th, icons, x, cy);
+        for (icon, label) in [
+            ("g_HIGHLIGHTER", "Textmarker"),
+            ("ag_cover", "Klebeband"),
+            ("ag_shape", "Formen"),
+            ("g_PENCIL", "Bleistift"),
+        ] {
+            let r = Rect::from_center_size(pos2(x + BTN / 2.0, cy), vec2(BTN, BTN));
+            let hit = ui
+                .interact(
+                    r,
+                    ui.scope_id().with(("drawing_tool", icon)),
+                    Sense::click(),
+                )
+                .on_hover_text(crate::i18n::t(label));
+            if hit.hovered() {
+                p.rect_filled(r, 8, th.hover());
+            }
+            icons.paint(p, r.center(), 22.0, icon, th.ink);
+            if hit.clicked() {
+                self.row_menu = None;
+                match icon {
+                    "g_HIGHLIGHTER" => self.select_tool(Tool::Pen("HIGHLIGHTER")),
+                    "ag_cover" => self.cover_button(),
+                    "ag_shape" => self.select_tool(Tool::Shape),
+                    _ => self.select_tool(Tool::Pen("PENCIL")),
+                }
+            }
+            x += BTN;
+        }
+        x
     }
 
     fn row_pens(&mut self, ui: &mut Ui, p: &egui::Painter, th: &Theme, mut x: f32, cy: f32) -> f32 {
@@ -693,7 +744,7 @@ impl Editor {
         }
     }
 
-    fn toggle_row_menu(&mut self, menu: RowMenu, anchor: Pos2) {
+    pub(super) fn toggle_row_menu(&mut self, menu: RowMenu, anchor: Pos2) {
         self.row_menu = if self.row_menu == Some(menu) {
             None
         } else {
@@ -869,6 +920,18 @@ impl Editor {
                         let p = ui.painter().clone();
                         let before = self.tool;
                         self.row_pens(ui, &p, th, r.left(), r.center().y);
+                        if self.goodnotes_view {
+                            for label in [
+                                "Schärfe der Spitze",
+                                "Rundung der Spitze",
+                                "Stabilisierung pro Stift",
+                            ] {
+                                super::pointer::menu_row(
+                                    ui, icons, th, "mi_Tune", label, "", false,
+                                )
+                                .on_hover_text(crate::i18n::t("Noch nicht verfügbar"));
+                            }
+                        }
                         if self.tool != before {
                             self.row_menu = None;
                         }
@@ -1099,6 +1162,10 @@ impl Editor {
     fn eraser_mode_menu(&mut self, ui: &mut Ui, th: &Theme, icons: &mut Icons) {
         ui.set_width(200.0);
         ui.spacing_mut().item_spacing.y = 0.0;
+        if self.goodnotes_view {
+            super::pointer::menu_row(ui, icons, th, "g_erase", "Präzisionsradierer", "", false)
+                .on_hover_text(crate::i18n::t("Noch nicht verfügbar"));
+        }
         for (pixel, label) in [(false, "Ganzer Strich"), (true, "Pixel")] {
             if super::pointer::menu_choice(ui, icons, th, label, self.eraser_pixel == pixel)
                 .clicked()

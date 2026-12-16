@@ -1,6 +1,11 @@
 //! Document browser for the Goodnotes view. Storage, selection and previews belong to Library.
 use super::*;
 
+/// A landscape folder fills the notebook preview's width, with room for its label below.
+pub(super) fn folder_card_height(cell: f32) -> f32 {
+    (cell - 2.0 * COVER_INSET).max(1.0) * 0.9 + (CARD_H - THUMB_H)
+}
+
 impl Library {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn folder_cover(
@@ -19,9 +24,12 @@ impl Library {
         }
         let hit = ui.interact(r, ui.scope_id().with(("tile", id)), Sense::click());
         let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
-        let cover = Rect::from_min_max(
-            r.min + vec2(r.width() * 0.13, 7.0),
-            r.max - vec2(r.width() * 0.13, 39.0),
+        let cover = Rect::from_min_size(
+            r.min + vec2(COVER_INSET, COVER_INSET),
+            vec2(
+                (r.width() - 2.0 * COVER_INSET).max(1.0),
+                r.height() - (CARD_H - THUMB_H),
+            ),
         );
         let front = color.lerp_to_gamma(Color32::WHITE, if hit.hovered() { 0.45 } else { 0.30 });
         let back = color.lerp_to_gamma(Color32::BLACK, 0.12);
@@ -45,7 +53,7 @@ impl Library {
             );
         }
         p.text(
-            pos2(r.center().x, cover.bottom() + 6.0),
+            pos2(r.center().x, cover.bottom() + 16.0),
             Align2::CENTER_TOP,
             name,
             font(14.0, W::Medium),
@@ -53,7 +61,7 @@ impl Library {
         );
         if let Some(n) = count {
             p.text(
-                pos2(r.center().x, cover.bottom() + 24.0),
+                pos2(r.center().x, cover.bottom() + 36.0),
                 Align2::CENTER_TOP,
                 n.to_string(),
                 font(10.0, W::Regular),
@@ -80,19 +88,27 @@ impl Library {
         let groups = kritzel_core::notebook_new::stacks(&metas, self.stack_front);
         let total = groups.len() + folders.len();
         let mut act = None;
+        let folder_height = folder_card_height(cell);
         for start in (0..total).step_by(cols) {
             let end = (start + cols).min(total);
+            let min_height = if end > groups.len() {
+                folder_height
+            } else {
+                0.0
+            };
             let h = (start..end)
                 .filter_map(|i| groups.get(i))
                 .map(|g| self.card_height(&list[g[0]], cell))
-                .fold(cell / 1.2, f32::max);
+                .fold(min_height, f32::max);
             let (row, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), h + GAP), Sense::hover());
             for i in start..end {
                 let origin = pos2(left + (i - start) as f32 * (cell + GAP), row.top());
                 if let Some(group) = groups.get(i) {
                     let e = &list[group[0]];
-                    let rect = Rect::from_min_size(origin, vec2(cell, self.card_height(e, cell)));
+                    let height = self.card_height(e, cell);
+                    let rect =
+                        Rect::from_min_size(origin + vec2(0.0, h - height), vec2(cell, height));
                     match self.card_with(ui, th, icons, e, rect, false) {
                         Some(Action::Open(_)) if group.len() > 1 => {
                             self.stack_popup =
@@ -103,7 +119,10 @@ impl Library {
                     }
                 } else {
                     let (path, count) = &folders[i - groups.len()];
-                    let r = Rect::from_min_size(origin, vec2(cell, cell / 1.2));
+                    let r = Rect::from_min_size(
+                        origin + vec2(0.0, h - folder_height),
+                        vec2(cell, folder_height),
+                    );
                     let hit = self.folder_cover(
                         ui,
                         r,
@@ -358,21 +377,32 @@ mod tests {
         th.apply(&ctx);
         let mut lib = Library::new();
         lib.goodnotes_view = true;
-        lib.subjects = ["Arbeit", "Privat", "Studium"]
-            .into_iter()
-            .map(|name| SubjectItem {
-                id: Some(name.into()),
-                name: name.into(),
-                detail: String::new(),
-                data_dir: None,
-                nextcloud: false,
-            })
-            .collect();
-        lib.open_subjects();
+        lib.preview_format = true;
+        let list: Vec<Entry> = [
+            ("portrait", "Portrait notebook", 595.0, 842.0),
+            ("landscape", "Landscape notebook", 842.0, 595.0),
+        ]
+        .into_iter()
+        .map(|(id, title, w, h)| {
+            lib.thumbs.insert(id.into(), None);
+            Entry {
+                path: PathBuf::from(format!("{id}.kritzel")),
+                meta: serde_json::from_value(serde_json::json!({
+                    "id": id, "title": title,
+                    "pages": [{"id": "page", "w": w, "h": h, "tpl": "LINED"}]
+                }))
+                .unwrap(),
+                copies: vec![],
+                placeholder: false,
+            }
+        })
+        .collect();
+        let folders = [("Example folder".into(), 2)];
         let mut icons = Icons::default();
         for frame in 0..4 {
             let mut out = ctx.run_ui(crate::qa_render::input(1024.0, 704.0, frame), |ui| {
-                lib.documents_ui(ui, &th, &mut icons, false);
+                ui.painter().rect_filled(ui.max_rect(), 0, th.bg);
+                lib.document_covers(ui, &th, &mut icons, &folders, &list, 24.0, 185.0, 3);
             });
             if frame == 3 {
                 crate::qa_render::save(&ctx, out, 1024.0, 704.0, "goodnotes-documents");

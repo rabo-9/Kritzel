@@ -40,6 +40,7 @@ const GAP: f32 = 20.0;
 /// Card: 12 dp margin, preview 222 dp, title and date below.
 const CARD_H: f32 = 300.0;
 const THUMB_H: f32 = 222.0;
+const COVER_INSET: f32 = 12.0;
 /// 1 = synced, 2 = waiting for sync (no entry, or changed locally after the sync).
 fn sync_status(sync: &kritzel_core::sync_state::SyncState, meta: &DocMeta) -> u8 {
     match sync.docs.get(&meta.id) {
@@ -2596,14 +2597,21 @@ impl Library {
             }
             return act;
         }
+        let tile_height = if self.goodnotes_view {
+            goodnotes_library::folder_card_height(cell)
+        } else {
+            cell / 1.2
+        };
         for (row_idx, row) in subjects.chunks(cols).enumerate() {
-            let (r, _) = ui
-                .allocate_exact_size(vec2(ui.available_width(), cell / 1.2 + GAP), Sense::hover());
+            let (r, _) = ui.allocate_exact_size(
+                vec2(ui.available_width(), tile_height + GAP),
+                Sense::hover(),
+            );
             for (i, subject) in row.iter().enumerate() {
                 let idx = row_idx * cols + i;
                 let tr = Rect::from_min_size(
                     pos2(left + i as f32 * (cell + GAP), r.top()),
-                    vec2(cell, cell / 1.2),
+                    vec2(cell, tile_height),
                 );
                 let key = format!("subject:{}", subject.id.as_deref().unwrap_or("__default__"));
                 let display_name = if subject.id.is_none() {
@@ -3120,7 +3128,7 @@ impl Library {
     /// Preview height of a card with width `width`. Same size: always 222. Document format: aspect ratio
     /// of the first page, limited to 0.45 to 1.5 of the width (very long or wide pages do not break the grid).
     fn thumb_height(&self, e: &Entry, width: f32) -> f32 {
-        let w = width - 24.0;
+        let w = width - 2.0 * COVER_INSET;
         let same = self.card_size.thumb_h();
         match e.meta.pages.first() {
             Some(p)
@@ -3277,7 +3285,10 @@ impl Library {
         let thumb_h = self
             .thumb_height(e, r.width())
             .min(r.height() - (CARD_H - THUMB_H));
-        let thumb = Rect::from_min_size(r.min + vec2(12.0, 12.0), vec2(r.width() - 24.0, thumb_h));
+        let thumb = Rect::from_min_size(
+            r.min + vec2(COVER_INSET, COVER_INSET),
+            vec2(r.width() - 2.0 * COVER_INSET, thumb_h),
+        );
         p.rect_filled(thumb, CornerRadius::same(12), Color32::WHITE);
         if e.placeholder {
             icons.paint(

@@ -1,7 +1,34 @@
 //! Shared Goodnotes header. All editing actions use the normal Editor commands.
 use super::tool_row::RowMenu;
 use super::*;
-use crate::widgets::icon_button;
+use crate::widgets::{icon_button, painted_icon_button};
+
+#[derive(Clone, Copy)]
+pub(super) enum WorkspaceInk {
+    Pen,
+    Pencil,
+    Marker,
+}
+
+impl WorkspaceInk {
+    pub(super) fn paint(
+        self,
+        icons: &mut Icons,
+        painter: &egui::Painter,
+        center: Pos2,
+        size: f32,
+        color: Color32,
+        outline: Color32,
+    ) {
+        let (fill, glyph) = match self {
+            Self::Pen => ("workspace_pen_ink", "workspace_pen"),
+            Self::Pencil => ("workspace_pencil_ink", "workspace_pencil"),
+            Self::Marker => ("workspace_marker_ink", "workspace_marker"),
+        };
+        icons.paint(painter, center, size, fill, color);
+        icons.paint(painter, center, size, glyph, outline);
+    }
+}
 
 impl Editor {
     pub(super) fn goodnotes_header(
@@ -30,8 +57,15 @@ impl Editor {
                     if icon_button(ui, &th, icons, "m_back", false, "Zurück").clicked() {
                         action = Some(EdAction::Back);
                     }
-                    if icon_button(ui, &th, icons, "r_side", self.show_pages, "Seitenübersicht")
-                        .clicked()
+                    if icon_button(
+                        ui,
+                        &th,
+                        icons,
+                        "workspace_pages",
+                        self.show_pages,
+                        "Seitenübersicht",
+                    )
+                    .clicked()
                     {
                         self.show_pages = !self.show_pages;
                     }
@@ -46,56 +80,76 @@ impl Editor {
                     }
                     ui.separator();
                     let pen = match self.tool {
-                        Tool::Pen(k) if k != "HIGHLIGHTER" => k,
+                        Tool::Pen(k) if k != "HIGHLIGHTER" => {
+                            self.last_ink_pen = k;
+                            k
+                        }
                         _ => self.last_ink_pen,
                     };
                     for (tool, icon, label, menu) in [
-                        (Tool::Lasso, "g_lasso", "Lasso", RowMenu::LassoFilter),
-                        (Tool::Pen(pen), "g_FOUNTAIN", "Stift", RowMenu::PenKind),
                         (
-                            Tool::Pen("HIGHLIGHTER"),
-                            "g_HIGHLIGHTER",
-                            "Textmarker",
-                            RowMenu::MarkerMode,
+                            Tool::Lasso,
+                            "workspace_lasso",
+                            "Lasso",
+                            RowMenu::LassoFilter,
                         ),
-                        (Tool::Eraser, "g_erase", "Radierer", RowMenu::EraserMode),
-                        (Tool::Text, "g_text", "Text", RowMenu::TextDefaults),
-                        (Tool::Shape, "ag_shape", "Formen", RowMenu::ShapeStyle),
+                        (Tool::Pen(pen), "workspace_pen", "Stift", RowMenu::PenKind),
+                        (
+                            Tool::Eraser,
+                            "workspace_eraser",
+                            "Radierer",
+                            RowMenu::EraserMode,
+                        ),
+                        (Tool::Text, "workspace_text", "Text", RowMenu::TextDefaults),
+                        (
+                            Tool::Shape,
+                            "workspace_shapes",
+                            "Formen",
+                            RowMenu::ShapeStyle,
+                        ),
                     ] {
-                        let selected = self.tool == tool && !self.study.covering;
-                        let button = icon_button(ui, &th, icons, icon, selected, label);
+                        let pen_button = matches!(tool, Tool::Pen(_));
+                        let selected = (self.tool == tool
+                            || (pen_button && self.tool == Tool::Pen("HIGHLIGHTER")))
+                            && !self.study.covering;
+                        let button = if pen_button {
+                            painted_icon_button(ui, &th, selected, label, |p, center, ink| {
+                                WorkspaceInk::Pen.paint(
+                                    icons,
+                                    p,
+                                    center,
+                                    24.0,
+                                    argb(self.pen_color),
+                                    ink,
+                                );
+                            })
+                        } else {
+                            icon_button(ui, &th, icons, icon, selected, label)
+                        };
                         if button.clicked() {
-                            if selected {
+                            if selected && self.tool == tool {
                                 self.toggle_row_menu(menu, button.rect.center_bottom());
                             } else {
-                                if let Tool::Pen(k) = self.tool
-                                    && k != "HIGHLIGHTER"
-                                {
-                                    self.last_ink_pen = k;
-                                }
                                 self.row_menu = None;
                                 self.select_tool(tool);
                             }
                         }
                     }
-                    if icon_button(ui, &th, icons, "a_extension", false, "Bausteine").clicked() {
+                    if icon_button(ui, &th, icons, "workspace_blocks", false, "Bausteine").clicked()
+                    {
                         action = Some(EdAction::BlockGallery);
                     }
-                    if icon_button(ui, &th, icons, "r_image", false, "Bild einfügen").clicked()
+                    if icon_button(ui, &th, icons, "workspace_image", false, "Bild einfügen")
+                        .clicked()
                         && let Err(e) = self.active_mut().pick_image(ui.ctx())
                     {
                         action = Some(EdAction::Toast(e));
-                    }
-                    if icon_button(ui, &th, icons, "ag_cover", self.study.covering, "Klebeband")
-                        .clicked()
-                    {
-                        self.cover_button();
                     }
                     if icon_button(
                         ui,
                         &th,
                         icons,
-                        "r_laser",
+                        "workspace_laser",
                         self.tool == Tool::Laser,
                         "Laserpointer",
                     )
@@ -105,7 +159,15 @@ impl Editor {
                     }
                     ui.separator();
                     if !self.is_endless_page()
-                        && icon_button(ui, &th, icons, "m_add", false, "Seite hinzufügen").clicked()
+                        && icon_button(
+                            ui,
+                            &th,
+                            icons,
+                            "workspace_page_add",
+                            false,
+                            "Seite hinzufügen",
+                        )
+                        .clicked()
                     {
                         self.add_page();
                     }
@@ -179,7 +241,9 @@ mod tests {
         let th = Theme::DARK;
         th.apply(&ctx);
         let mut editor =
-            super::super::test_util::editor_with(serde_json::json!([]), Tool::Pen("FOUNTAIN"));
+            super::super::test_util::editor_with(serde_json::json!([]), Tool::Pen("HIGHLIGHTER"));
+        editor.pen_color = 0xff22_afcf;
+        editor.hl_color = 0xffff_c33a;
         editor.goodnotes = true;
         editor.goodnotes_view = true;
         editor.show_pages = false;

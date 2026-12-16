@@ -34,6 +34,8 @@ pub struct ViewOptions {
     stylus_only: bool,
     tool_bar: crate::tool_bar::ToolBarPresets,
     last_eraser_pixel: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_eraser_mode: Option<crate::eraser::EraserMode>,
     eraser_radius: f64,
     #[serde(flatten)]
     extra: crate::model::Extra,
@@ -69,6 +71,7 @@ impl ViewOptions {
             stylus_only: s.stylus_only,
             tool_bar: s.tool_bar.clone(),
             last_eraser_pixel: s.last_eraser_pixel,
+            last_eraser_mode: s.last_eraser_mode,
             eraser_radius: s.eraser_radius,
             extra: Default::default(),
         }
@@ -99,6 +102,7 @@ impl ViewOptions {
         std::mem::swap(&mut self.stylus_only, &mut s.stylus_only);
         std::mem::swap(&mut self.tool_bar, &mut s.tool_bar);
         std::mem::swap(&mut self.last_eraser_pixel, &mut s.last_eraser_pixel);
+        std::mem::swap(&mut self.last_eraser_mode, &mut s.last_eraser_mode);
         std::mem::swap(&mut self.eraser_radius, &mut s.eraser_radius);
     }
 }
@@ -157,20 +161,25 @@ mod tests {
 
     #[test]
     fn switching_views_restores_individual_choices_after_reload() {
+        use crate::eraser::EraserMode;
         let mut s = Settings {
             library_layout: "list".into(),
             show_favorites: true,
+            last_eraser_pixel: true,
             ..Default::default()
         };
         s.set_goodnotes_view(true);
         s.eraser_auto_deselect = true;
+        s.set_eraser_mode(EraserMode::Standard);
         let mut s: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         s.set_goodnotes_view(false);
         assert!(s.show_favorites);
         assert_eq!(s.library_layout, "list");
+        assert_eq!(s.eraser_mode(), EraserMode::Pixel);
         assert!(!s.eraser_auto_deselect);
         s.set_goodnotes_view(true);
         assert!(s.eraser_auto_deselect);
+        assert_eq!(s.eraser_mode(), EraserMode::Standard);
         assert_eq!(s.library_layout, "cards");
     }
     #[test]

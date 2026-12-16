@@ -1,5 +1,6 @@
 //! Shared settings: keys and default values from the legacy Android AppSettings.kt.
 //! Access tokens, intermediate OAuth state and relay keys stay with the platform adapter.
+use crate::eraser::EraserMode;
 use crate::model::{Extra, PageRef};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -460,6 +461,8 @@ pub struct Settings {
     pub cover_style: i32,
     #[serde(rename = "lastEraserPixel")]
     pub last_eraser_pixel: bool,
+    #[serde(rename = "lastEraserMode", skip_serializing_if = "Option::is_none")]
+    pub last_eraser_mode: Option<EraserMode>,
     #[serde(rename = "presets")]
     pub presets_json: String,
     #[serde(rename = "presetSet")]
@@ -719,6 +722,7 @@ impl Default for Settings {
             last_cover_color: 0xFF2F6BFFu32 as i32,
             cover_style: 2,
             last_eraser_pixel: false,
+            last_eraser_mode: None,
             presets_json: "".into(),
             preset_set: 0,
             eraser_radius: 10.,
@@ -799,6 +803,20 @@ const DEVICE_KEYS: &[&str] = &[
 ];
 
 impl Settings {
+    pub fn eraser_mode(&self) -> EraserMode {
+        self.last_eraser_mode.unwrap_or(if self.last_eraser_pixel {
+            EraserMode::Pixel
+        } else {
+            EraserMode::Stroke
+        })
+    }
+
+    pub fn set_eraser_mode(&mut self, mode: EraserMode) {
+        self.last_eraser_mode = Some(mode);
+        // Older versions can still open these settings and use their closest mode.
+        self.last_eraser_pixel = mode != EraserMode::Stroke;
+    }
+
     /// Whether the library lists the notebooks in rows instead of cards with a preview ([`Self::library_layout`]).
     pub fn library_list(&self) -> bool {
         match self.library_layout.as_str() {

@@ -2589,21 +2589,25 @@ fn render_section(
             card(ui, "Radierer", th, result, |c| {
                 // Mode and size in one row (user wish 2026-12-11).
                 let mut radius = s.eraser_radius.clamp(3., 40.);
+                let mut mode = s.eraser_mode();
+                let modes = crate::editor::ERASER_MODES
+                    .map(|mode| (mode, crate::editor::eraser_mode_short_label(mode)));
                 c.pair(
                     "Modus",
                     |ui| {
-                        segmented(
-                            ui,
-                            th,
-                            &mut s.last_eraser_pixel,
-                            &[(false, "Ganzer Strich"), (true, "Pixel")],
-                        );
+                        if cfg!(target_os = "android") {
+                            ui.spacing_mut().interact_size.y = 52.0;
+                        }
+                        segmented(ui, th, &mut mode, &modes);
                     },
                     "Grösse",
                     |ui| {
                         ui.add(egui::Slider::new(&mut radius, 3.0..=40.0).show_value(true));
                     },
                 );
+                if mode != s.eraser_mode() {
+                    s.set_eraser_mode(mode);
+                }
                 if radius != s.eraser_radius.clamp(3., 40.) {
                     s.eraser_radius = radius;
                 }

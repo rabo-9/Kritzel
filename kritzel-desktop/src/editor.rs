@@ -13,12 +13,32 @@ use eframe::egui::{
     pos2, vec2,
 };
 use kritzel_core::KritzelFile;
+use kritzel_core::eraser::EraserMode;
 use kritzel_core::geom;
 use kritzel_core::model::{Element, PageRef};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use web_time::Instant;
+
+pub(crate) const ERASER_MODES: [EraserMode; 3] =
+    [EraserMode::Standard, EraserMode::Pixel, EraserMode::Stroke];
+
+fn eraser_mode_label(mode: EraserMode) -> &'static str {
+    match mode {
+        EraserMode::Standard => "Standardradierer",
+        EraserMode::Pixel => "Präzisionsradierer",
+        EraserMode::Stroke => "Strichradierer",
+    }
+}
+
+pub(crate) fn eraser_mode_short_label(mode: EraserMode) -> &'static str {
+    match mode {
+        EraserMode::Standard => "Standard",
+        EraserMode::Pixel => "Präzision",
+        EraserMode::Stroke => "Strich",
+    }
+}
 
 /// Look of the marker under the hovering pen tip (setting `hoverStyle`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -786,7 +806,7 @@ pub struct Editor {
     erase_reach: Vec<overflow::Reach>,
     /// Page the current press acts on, decided in the input loop (`Editor::page_for_press`), for `pen_down`.
     press_page: Option<usize>,
-    eraser_pixel: bool,
+    eraser_mode: EraserMode,
     eraser_radius: f64,
     pub eraser_speed_grow: bool,
     /// The eraser deletes text boxes (setting `eraserErasesText`).
@@ -1415,7 +1435,7 @@ impl Editor {
             overflow_cache: HashMap::new(),
             erase_reach: Vec::new(),
             press_page: None,
-            eraser_pixel: false,
+            eraser_mode: EraserMode::default(),
             eraser_radius: 12.0,
             eraser_speed_grow: true,
             eraser_erases_text: false,
@@ -3474,11 +3494,14 @@ impl Editor {
                 self.tool_drag = Some(id);
             }
             if id == 0 && self.tool == Tool::Eraser {
-                // Like the legacy Android app: "Px" for the pixel eraser, "—" for whole-stroke.
                 ui.painter().text(
                     center + vec2(14.0, 14.0),
                     Align2::CENTER_CENTER,
-                    if self.eraser_pixel { "Px" } else { "—" },
+                    match self.eraser_mode {
+                        EraserMode::Pixel => "Px",
+                        EraserMode::Standard => "Std",
+                        EraserMode::Stroke => "—",
+                    },
                     font(11.0, W::Semi),
                     th.acc,
                 );
@@ -3487,15 +3510,12 @@ impl Editor {
                 match id {
                     0 => {
                         if self.tool == Tool::Eraser {
-                            self.eraser_pixel = !self.eraser_pixel;
-                            act = Some(EdAction::Toast(
-                                if self.eraser_pixel {
-                                    "Radierer: Pixel"
-                                } else {
-                                    "Radierer: ganzer Strich"
-                                }
-                                .into(),
-                            ));
+                            self.choose_eraser_mode(match self.eraser_mode {
+                                EraserMode::Stroke => EraserMode::Pixel,
+                                EraserMode::Pixel => EraserMode::Standard,
+                                EraserMode::Standard => EraserMode::Stroke,
+                            });
+                            act = Some(EdAction::Toast(eraser_mode_label(self.eraser_mode).into()));
                         }
                         self.select_tool(Tool::Eraser);
                     }
@@ -4017,12 +4037,11 @@ impl Editor {
             Color32::from_rgb(0xf0, 0xf2, 0xf6)
         };
         let (icon, color) = if self.tool == Tool::Eraser || pen_eraser {
-            // The icon shows the mode: pixel (dashed trail) or whole stroke.
             (
-                if self.eraser_pixel {
-                    "g_erase_pixel"
-                } else {
-                    "g_erase_stroke"
+                match self.eraser_mode {
+                    EraserMode::Pixel => "g_erase_pixel",
+                    EraserMode::Standard => "g_erase",
+                    EraserMode::Stroke => "g_erase_stroke",
                 },
                 dark,
             )
@@ -5024,14 +5043,13 @@ impl Editor {
                 ui.spacing_mut().interact_size.y = 44.0;
                 ui.spacing_mut().button_padding = vec2(16.0, 10.0);
                 ui.spacing_mut().slider_width = 260.0;
-                ui.horizontal(|ui| {
-                    ui.selectable_value(
-                        &mut self.eraser_pixel,
-                        false,
-                        crate::i18n::t("Ganzer Strich"),
-                    );
-                    ui.selectable_value(&mut self.eraser_pixel, true, crate::i18n::t("Pixel"));
-                });
+                for mode in ERASER_MODES {
+                    if pointer::menu_choice(ui, icons, th, eraser_mode_label(mode), self.eraser_mode == mode)
+                        .clicked()
+                    {
+                        self.choose_eraser_mode(mode);
+                    }
+                }
                 if ui
                     .add(
                         egui::Slider::new(&mut self.eraser_radius, 3.0..=40.0)
@@ -6029,14 +6047,9 @@ impl Editor {
                 .unwrap_or_default();
             self.next_id += 1;
             let namespace = format!("erase{}-{}", now_ms(), self.next_id);
-            let mode = if self.eraser_pixel {
-                kritzel_core::eraser::EraserMode::Pixel
-            } else {
-                kritzel_core::eraser::EraserMode::Stroke
-            };
             self.erase_session = kritzel_core::eraser::EraserSession::new(
                 page,
-                mode,
+                self.eraser_mode,
                 self.eraser_radius * self.page_scale(),
                 namespace,
             )

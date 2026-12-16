@@ -220,6 +220,13 @@ impl Editor {
         self.tool_bar.set_eraser_size(self.eraser_radius);
     }
 
+    pub(super) fn choose_eraser_mode(&mut self, mode: EraserMode) {
+        self.eraser_mode = mode;
+        if let Some(right) = &mut self.split.editor {
+            right.eraser_mode = mode;
+        }
+    }
+
     /// Room the row takes at the top of the canvas (last frame), so the pen does not start on it.
     pub(super) fn tool_row_block(&self) -> Option<Rect> {
         (self.goodnotes && self.row_kind().is_some())
@@ -856,11 +863,7 @@ impl Editor {
             "g_erase"
         };
         icons.paint(p, pos2(r.left() + 18.0, cy), 20.0, icon, th.ink);
-        let label = if self.eraser_pixel {
-            "Pixel"
-        } else {
-            "Ganzer Strich"
-        };
+        let label = eraser_mode_short_label(self.eraser_mode);
         p.text(
             pos2(r.left() + 34.0, cy),
             Align2::LEFT_CENTER,
@@ -1234,18 +1237,13 @@ impl Editor {
     fn eraser_mode_menu(&mut self, ui: &mut Ui, th: &Theme, icons: &mut Icons) {
         ui.set_width(200.0);
         ui.spacing_mut().item_spacing.y = 0.0;
-        if self.goodnotes_view {
-            super::pointer::menu_row(ui, icons, th, "g_erase", "Präzisionsradierer", "", false)
-                .on_hover_text(crate::i18n::t("Noch nicht verfügbar"));
-        }
-        for (pixel, label) in [(false, "Ganzer Strich"), (true, "Pixel")] {
-            if super::pointer::menu_choice(ui, icons, th, label, self.eraser_pixel == pixel)
+        for mode in ERASER_MODES {
+            if super::pointer::menu_choice(
+                ui, icons, th, eraser_mode_label(mode), self.eraser_mode == mode,
+            )
                 .clicked()
             {
-                self.eraser_pixel = pixel;
-                if let Some(right) = &mut self.split.editor {
-                    right.eraser_pixel = pixel;
-                }
+                self.choose_eraser_mode(mode);
                 self.row_menu = None;
             }
         }
